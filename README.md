@@ -225,7 +225,7 @@ By default, it will checkout the [wiki-example](https://gitlab.com/TrueBrain/wik
 
 With `--storage-gitlab-url` you can change this to your own repository; but in order for TrueWiki to push changes, you will have to setup an SSH key with write permissions.
 
-The easiest way to do this is via a [SSH Key](https://docs.gitlab.com/ee/ssh/) on GitLab.
+The easiest way to do this is via a [SSH Key](https://docs.gitlab.com/user/ssh/) on GitLab.
 `TRUEWIKI_STORAGE_GITLAB_PRIVATE_KEY` should be set to the base64-encoded private key matching the deployment key.
 `--storage-gitlab-url` should be set to the SSH url of your GitLab repository (for example: `git@gitlab.com:TrueBrain/wiki-example.git`).
 With this, TrueWiki will automatically push changes to the GitLab repository, making your wiki persistent.
