@@ -54,6 +54,11 @@ CACHE_TIME_STATIC = 3600 * 24
 # Cache uploads for 5 minutes by default. These files can be overwritten by
 # users, so high cache times can be frustrating to the user.
 CACHE_TIME_UPLOADS = 300
+# The Content-Security-Policy for every response.
+CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'"
+# Browsers can also apply "form-action" to redirects after submitting a form,
+# and /search redirects to DuckDuckGo.
+CSP_FORM_ACTION = "form-action 'self' https://duckduckgo.com"
 # The name of the header to use for remote IP addresses.
 REMOTE_IP_HEADER = None
 
@@ -112,6 +117,17 @@ async def cache_on_prepare(request, response):
     if request.path.startswith("/uploads") and "Last-Modified" in response.headers:
         # Cache uploaded files if they have a last-modified.
         response.headers["Cache-Control"] = "private, must-revalidate, max-age=3600"
+
+
+async def security_headers_on_prepare(request, response):
+    csp = CSP
+    # The login form redirects to an external provider, which can redirect to
+    # hosts we don't know about. So don't restrict forms on that page.
+    if request.path != "/user/login":
+        csp = f"{csp}; {CSP_FORM_ACTION}"
+
+    response.headers["Content-Security-Policy"] = csp
+    response.headers["X-Content-Type-Options"] = "nosniff"
 
 
 async def wait_for_storage():
@@ -188,6 +204,7 @@ def main(bind, port, storage, frontend_url, cache_time, remote_ip_header, valida
 
     webapp = web.Application(client_max_size=config.MAX_UPLOAD_SIZE, middlewares=[remove_cookie_middleware])
     webapp.on_response_prepare.append(cache_on_prepare)
+    webapp.on_response_prepare.append(security_headers_on_prepare)
     if remote_ip_header:
         global REMOTE_IP_HEADER
         REMOTE_IP_HEADER = remote_ip_header.upper()
