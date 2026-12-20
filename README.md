@@ -252,6 +252,10 @@ For detailed information about the options and what they do, please see the exam
 
 https://github.com/TrueBrain/wiki-example/blob/main/.truewiki.yml
 
+TrueWiki sends a `Content-Security-Policy` with every response, including files in the `static` folder.
+This means that inline Javascript, resources from other sites, and forms that submit to other sites do not work.
+Other sites also cannot show the wiki in a frame.
+
 ## Development
 
 This server is written in Python 3.11 with aiohttp.
