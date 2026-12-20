@@ -57,3 +57,26 @@ def test_preview_html_in_fields(page: Page, login):
     expect(page.locator("[name=page]")).to_have_value(name)
     expect(page.locator("[name=summary]")).to_have_value(summary)
     expect(page.locator("#injected")).to_have_count(0)
+
+
+def test_preview_cannot_cover_site(page: Page, login):
+    """Content with an absolute position should not cover anything outside the content."""
+    page.goto("http://localhost:8080/edit/en/Cover")
+
+    page.locator("[name=content]").fill(
+        '<div style="position: absolute; top: 0; left: 0; width: 5000px; height: 5000px; background: red">Cover</div>'
+    )
+    with page.expect_navigation():
+        page.locator("[name=preview]").click()
+    page.wait_for_url("http://localhost:8080/edit/en/Cover")
+
+    # A trial click fails if something else would receive the click.
+    page.locator("#preview").click(trial=True)
+    page.locator("text=Logout").click(trial=True)
+    with page.expect_navigation():
+        page.locator("[name=save]").click()
+    page.wait_for_url("http://localhost:8080/en/Cover")
+
+    page.locator("#pagename").click(trial=True)
+    page.locator("text=Logout").click(trial=True)
+    page.locator("#content-footer").click(trial=True)

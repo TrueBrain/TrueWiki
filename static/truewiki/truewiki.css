@@ -399,6 +399,14 @@ h6:hover .anchor {
     width: 26px;
 }
 
+/* "contain: paint" is set in the templates, so a custom or cached stylesheet
+ * can't lose it. It clips what sticks out of the content, like anchors; by also
+ * covering the padding of "main", there is room for those. */
+.page-content {
+    margin: 0 -12px;
+    padding: 0 12px;
+}
+
 #content-footer {
     border-top: 1px solid #aaa;
     clear: both;
