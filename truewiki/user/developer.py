@@ -2,7 +2,7 @@ from aiohttp import web
 from typing import Tuple
 
 from .base import User as BaseUser
-from ..user_session import get_user_by_code
+from ..user_session import get_login_redirect_uri
 
 # !!!!!!!
 # WARNING - Never use this in production. It allows anyone to login as anyone
@@ -13,13 +13,13 @@ class User(BaseUser):
     method = "developer"
     routes = web.RouteTableDef()
 
-    def get_authorize_page(self):
+    def get_authorize_page(self, state):
         return web.Response(
             body="<html><body>"
             "<h1>Developer login</h1>"
             "Username:"
             "<form method=POST action='/user/developer'>"
-            f"<input type='hidden' name='code' value='{self.code}'>"
+            f"<input type='hidden' name='code' value='{state}'>"
             "<input type='text' name='username'>"
             "<input type='submit' value='Login'>"
             "</form></body></html>",
@@ -46,11 +46,11 @@ class User(BaseUser):
         username = payload["username"]
         code = payload["code"]
 
-        user = get_user_by_code(code)
-        if not user:
-            return web.HTTPNotFound()
+        redirect_uri = get_login_redirect_uri(request, User.method, code)
+
+        user = User()
         user.force_login(username)
-        return user.validate()
+        return user.validate(redirect_uri)
 
     @staticmethod
     def get_description():

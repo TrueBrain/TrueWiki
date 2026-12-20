@@ -27,6 +27,7 @@ from .user.gitlab import click_user_gitlab
 from .user.microsoft import click_user_microsoft
 from .user_session import (
     click_user_session,
+    get_cookie,
     get_user_by_bearer,
     register_webroutes,
     remove_session_cookie,
@@ -90,11 +91,11 @@ async def remove_cookie_middleware(request, handler):
     response = await handler(request)
 
     # Does the user have a cookie?
-    if SESSION_COOKIE_NAME not in request.cookies:
+    if get_cookie(request, SESSION_COOKIE_NAME) is None:
         return response
 
     # But doesn't it result in a user?
-    if get_user_by_bearer(request.cookies.get(SESSION_COOKIE_NAME)):
+    if get_user_by_bearer(get_cookie(request, SESSION_COOKIE_NAME)):
         return response
 
     # Remove the cookie.

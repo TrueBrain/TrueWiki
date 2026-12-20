@@ -47,8 +47,8 @@ class User(BaseUser):
     method = "github"
     scope = None
 
-    def __init__(self, redirect_uri):
-        super().__init__(redirect_uri)
+    def __init__(self):
+        super().__init__()
 
         if not GITHUB_CLIENT_ID or not GITHUB_CLIENT_SECRET:
             raise Exception("GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET should be set via environment")
@@ -64,7 +64,7 @@ class User(BaseUser):
     @staticmethod
     @routes.get("/user/github-callback")
     async def login_github_callback(request):
-        return await BaseUser.login_oauth2_callback(request)
+        return await User.login_oauth2_callback(request)
 
     @staticmethod
     def get_description():

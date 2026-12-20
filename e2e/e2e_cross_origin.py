@@ -76,8 +76,8 @@ def test_session_cookie(page: Page):
         page.locator("[type=submit]").click()
 
     # Look at the header itself; browsers report a missing SameSite as "Lax" too.
-    cookie = response.value.all_headers()["set-cookie"]
-    assert cookie.startswith("wiki_sid=")
+    cookies = response.value.header_values("set-cookie")
+    cookie = next(cookie for cookie in cookies if cookie.startswith("wiki_sid="))
     assert "SameSite=Lax" in cookie
     assert "HttpOnly" in cookie
     # The frontend-url is not HTTPS.
