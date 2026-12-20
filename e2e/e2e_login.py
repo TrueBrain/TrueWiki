@@ -66,6 +66,32 @@ def test_login_flow(page: Page):
     expect(page.locator("text=Login")).to_be_visible()
 
 
+@pytest.mark.parametrize("url", ["en/Main%20Page", "en/Main%20Page.mediawiki", "edit/en/Main%20Page"])
+def test_logout(page: Page, login, url):
+    """Check that logout works from every kind of page, and returns to the page itself."""
+    page.goto(f"{URL}/{url}")
+    with page.expect_navigation():
+        page.locator("text=Logout (test)").click()
+    page.wait_for_url(f"{URL}/en/Main%20Page")
+    expect(page.locator("text=Login")).to_be_visible()
+    assert "wiki_sid" not in _cookies(page)
+
+
+def test_logout_image(page: Page, login):
+    """Check that an image in a page can't log out who views it."""
+    page.goto(f"{URL}/edit/en/LogoutImage")
+    page.locator("[name=content]").fill('<img src="/user/logout" />')
+    with page.expect_navigation():
+        page.locator("[name=save]").click()
+
+    with page.expect_response(f"{URL}/user/logout") as response:
+        page.goto(f"{URL}/en/LogoutImage")
+    assert response.value.status == 404
+
+    page.reload()
+    expect(page.locator("text=Logout (test)")).to_be_visible()
+
+
 def test_login_after_login(page: Page, login):
     """Go to the login URL after being logged in."""
     page.goto("http://localhost:8080/user/login")
@@ -91,7 +117,7 @@ def test_login_special_characters_in_name(page: Page):
 
     for url in ("en/Main%20Page", "en/Main%20Page.mediawiki", "edit/en/Main%20Page", "License"):
         page.goto(f"http://localhost:8080/{url}")
-        expect(page.locator("[href^='/user/logout']")).to_have_text(f"Logout ({name})")
+        expect(page.locator("[action^='/user/logout']")).to_have_text(f"Logout ({name})")
         expect(page.locator("#injected")).to_have_count(0)
 
 

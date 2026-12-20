@@ -27,7 +27,7 @@ def _redirect(response):
 @pytest.mark.parametrize("location,expected", LOCATIONS)
 def test_redirect_logout(page: Page, location, expected):
     """Check that logout never redirects to another site."""
-    response = page.request.get(f"{BASE}/user/logout?location={location}", max_redirects=0)
+    response = page.request.post(f"{BASE}/user/logout?location={location}", max_redirects=0)
     assert _redirect(response) == expected
 
 

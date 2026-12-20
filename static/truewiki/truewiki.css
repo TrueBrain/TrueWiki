@@ -61,7 +61,21 @@ body > nav::-webkit-scrollbar {
 	text-decoration: none;
 	text-align: center;
 }
-#navigation-bar li a:focus, #navigation-bar li a:hover {
+/* Logout is a button, as it changes something; make it look like the links. */
+#navigation-bar li button {
+	background: none;
+	border: none;
+	color: #DDDDDD;
+	cursor: pointer;
+	display: block;
+	font: inherit;
+	margin: 0px;
+	padding: 0px 3px 0px 3px;
+	text-align: center;
+	width: 100%;
+}
+#navigation-bar li a:focus, #navigation-bar li a:hover,
+#navigation-bar li button:focus, #navigation-bar li button:hover {
 	background: linear-gradient(#C4C4C4, #A5A5A5);
 	color: #444444;
 }
@@ -133,7 +147,7 @@ main {
 #navigation-bar li {
     margin: 0 8px;
 }
-#navigation-bar li a {
+#navigation-bar li a, #navigation-bar li button {
     padding: 0 6px;
 }
 #navigation-bar.right {
