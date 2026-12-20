@@ -230,7 +230,7 @@ async def _page_changed(page, notified=None):
             # One bad page should not prevent all others from being indexed.
             # Log it only once per (re)load, as it can be tried again many times.
             if page not in FAILED:
-                log.exception("Failed to index page '%s'; skipping it", page)
+                log.exception("Failed to index page %r; skipping it", page)
             FAILED.add(page)
             # Without a digest, the next (re)load tries it again too.
             PAGES[page]["digest"] = ""
@@ -363,6 +363,12 @@ class MetadataQueue:
         self.pages = pages
 
     def _post(self):
+        # Forget about everything that is no longer used by any page.
+        # Otherwise every target ever used stays in memory.
+        for mapping in (CATEGORIES, FILES, LINKS, TEMPLATES, TRANSLATIONS):
+            for target in [target for target, pages in mapping.items() if not pages]:
+                del mapping[target]
+
         # Sort everything so we don't have to on render time.
         for category in CATEGORIES:
             CATEGORIES[category] = sorted(set(CATEGORIES[category]), key=lambda x: list(reversed(x.split("/"))))
