@@ -76,6 +76,11 @@ class OutOfProcessStorage(GitOutOfProcessStorage):
                 # throws a BadName. The best solution? Just run it again.
                 origin.fetch()
 
+        # Commits are not made from the files on disk, so git doesn't know yet
+        # those files are unchanged. Without this, the checkout would write them
+        # again, and users who are editing them would get an edit conflict.
+        self._git.git.update_index("-q", "--refresh", with_exceptions=False)
+
         if branch in origin.refs:
             origin.refs[branch].checkout(force=True, B=branch)
         else:
@@ -151,8 +156,7 @@ class Storage(GitStorage):
         self._run_out_of_process(self._reload_done, "fetch_latest", _github_branch)
 
     def _reload_done(self):
-        # We are back to what is on the remote; there is nothing left to retry.
-        self._commits_failed.clear()
+        self._forget_lost_changes()
         super().reload()
 
     def commit_done(self):

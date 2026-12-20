@@ -3,12 +3,16 @@ import click
 import git
 import logging
 import multiprocessing
+import os
+import stat
 import sys
 import unicodedata
 
 from concurrent import futures
+from gitdb import IStream
+from io import BytesIO
 from openttd_helpers import click_helper
-from typing import List, NamedTuple, Tuple
+from typing import Dict, NamedTuple, Optional, Tuple
 
 from . import local
 
@@ -28,13 +32,17 @@ def clean_author(value):
     return " ".join(value.split()) or "unknown"
 
 
+class FileVersion(NamedTuple):
+    mode: int
+    content: bytes
+
+
 class Commit(NamedTuple):
     sequence: int
     git_author: Tuple[str, str]
     message: str
-    files_added: List[str]
-    files_changed: List[str]
-    files_removed: List[str]
+    # The files as they were when the user saved them; None if it was removed.
+    files: Dict[str, Optional[FileVersion]]
 
 
 class OutOfProcessStorage:
@@ -63,45 +71,33 @@ class OutOfProcessStorage:
             raise exception
         return True
 
-    def _commit(self, sequence, git_author, commit_message, files_added, files_changed, files_removed):
+    def _commit(self, sequence, git_author, commit_message, files):
         # We run this in a separate process, because GitPython is blocking.
         # And something like "git push" can take 4+ seconds. This would be
         # annoying for the end-user. But by delegating it to its own process,
-        # we have to take care of some race-conditions. For example, it can
-        # happen that a user makes an unrelated change, then makes a page and
-        # removes it directly after. As the unrelated change is taking 4+
-        # seconds, the next commit tries to add a page that is already removed.
-        # In that case, we simply ignore the change, as there is nothing else
-        # we can do.
-        # It has to be noted, it is rather unlike that a human makes this
-        # happen, but it is happening a lot with our end-to-end tests.
+        # the files on disk can already be changed by a newer edit, possibly of
+        # another user. So never look at the files on disk here; only use the
+        # version that is part of this commit.
 
-        if not files_added and not files_removed:
-            # If there is no diff for any of these items, the user reverted back
-            # to the original state. In this case, do not make a commit, as it
-            # would be an empty commit.
-            # Files git doesn't know about yet never show up in the diff.
-            tracked = {path for path, _ in self._git.index.entries}
-            if tracked.issuperset(files_changed) and not self._git.index.diff(other=None, paths=files_changed):
-                return
+        blobs = []
+        for filename, version in files.items():
+            if version is not None:
+                stream = IStream("blob", len(version.content), BytesIO(version.content))
+                binsha = self._git.odb.store(stream).binsha
+                blobs.append(git.Blob(self._git, binsha, version.mode, filename))
+        if blobs:
+            self._git.index.add(blobs)
 
-        # Update the index with the added/removed files.
-        for filename in files_added + files_changed:
-            try:
-                self._git.index.add(filename)
-            except FileNotFoundError:
-                # Sadly, a newer change has removed the file. So this
-                # change will be lost in history.
-                pass
-        for filename in files_removed:
-            try:
-                self._git.index.remove(filename)
-            except git.exc.GitCommandError:
-                # The file was already removed or never existed.
-                pass
+        for filename, version in files.items():
+            if version is None:
+                try:
+                    self._git.index.remove(filename)
+                except git.exc.GitCommandError:
+                    # The file was already removed or never existed.
+                    pass
 
-        # An earlier commit can already contain these changes, if it happened
-        # after the files were written.
+        # The user didn't change anything, or an earlier commit already contains
+        # these changes. Don't make an empty commit.
         if not self._git.index.diff("HEAD"):
             return
 
@@ -134,13 +130,14 @@ class Storage(local.Storage):
         self._ssh_command = ssh_command
         self._ask_pass = ask_pass
 
-        self._files_added = []
-        self._files_changed = []
-        self._files_removed = []
+        # Files touched since the last commit, and whether they should exist.
+        self._files = {}
         self._commit_sequence = 0
         # The last commit that changed a file. Only the latest version of a file
         # is on disk, so no other commit should include it when it is retried.
         self._file_owner = {}
+        # Commits that are waiting for their turn, or are being made.
+        self._commits_waiting = []
         # Commits that failed; these are retried on the next commit.
         self._commits_failed = []
 
@@ -221,15 +218,18 @@ class Storage(local.Storage):
         task.add_done_callback(check_for_exception)
 
     def commit(self, user, commit_message):
-        files_added = self._files_added[:]
-        files_changed = self._files_changed[:]
-        files_removed = self._files_removed[:]
-        self._files_added.clear()
-        self._files_changed.clear()
-        self._files_removed.clear()
+        # There is no await between writing the files and this, so nobody else
+        # can have changed them yet.
+        files = {}
+        for filename, exists in self._files.items():
+            version = self._read_version(filename) if exists else None
+            # If it is already gone, a reload that is in progress removed it.
+            if version is not None or not exists:
+                files[filename] = version
+        self._files.clear()
 
         self._commit_sequence += 1
-        for filename in files_added + files_changed + files_removed:
+        for filename in files:
             self._file_owner[filename] = self._commit_sequence
 
         self._retry_failed_commits()
@@ -240,38 +240,69 @@ class Storage(local.Storage):
                     tuple(clean_author(value) for value in user.get_git_author()),
                     # Git cannot store lone surrogates.
                     commit_message.encode(errors="replace").decode(),
-                    files_added,
-                    files_changed,
-                    files_removed,
+                    files,
                 )
             ]
         )
 
+    def _read_version(self, filename):
+        """Read the current version of a file, or None if it doesn't exist."""
+        path = self.get_path(filename, follow_symlink=False)
+        if os.path.islink(path):
+            return FileVersion(stat.S_IFLNK, os.fsencode(os.readlink(path)))
+        if not os.path.isfile(path):
+            return None
+
+        # Git only knows about these two modes for normal files.
+        mode = 0o755 if os.stat(path).st_mode & stat.S_IXUSR else 0o644
+        with open(path, "rb") as fp:
+            return FileVersion(stat.S_IFREG | mode, fp.read())
+
     def _retry_failed_commits(self):
         retries = []
         for commit in sorted(self._commits_failed):
-            filenames = {*commit.files_added, *commit.files_changed, *commit.files_removed}
-            filenames = sorted(name for name in filenames if self._file_owner[name] == commit.sequence)
+            filenames = sorted(name for name in commit.files if self._file_owner[name] == commit.sequence)
             if filenames:
-                retries.append(
-                    commit._replace(
-                        files_added=[name for name in filenames if self.file_exists(name)],
-                        files_changed=[],
-                        files_removed=[name for name in filenames if not self.file_exists(name)],
-                    )
-                )
+                retries.append(commit._replace(files={name: self._read_version(name) for name in filenames}))
         self._commits_failed.clear()
 
         if retries:
             self._commit(retries)
 
     def _commit(self, commits):
-        self._run_out_of_process(
-            self.commit_done,
-            "commit",
-            commits,
-            error_callback=lambda: self.commit_failed(commits),
-        )
+        self._commits_waiting.append(commits)
+
+        def done():
+            self._commits_waiting.remove(commits)
+            self.commit_done()
+
+        def failed():
+            self._commits_waiting.remove(commits)
+            self.commit_failed(commits)
+
+        self._run_out_of_process(done, "commit", commits, error_callback=failed)
+
+    def _forget_lost_changes(self):
+        """
+        Call this after the files on disk are replaced with what is on the remote.
+
+        Edits saved while that was happening can be lost. Don't commit those
+        either, as otherwise git has another version than is on disk.
+        """
+        # We are back to what is on the remote; there is nothing left to retry.
+        self._commits_failed.clear()
+
+        # Only the latest version of a file can be compared with what is on disk.
+        waiting = [commit for commits in self._commits_waiting for commit in commits]
+        lost = {
+            filename
+            for commit in waiting
+            for filename, version in commit.files.items()
+            if self._file_owner[filename] == commit.sequence and version != self._read_version(filename)
+        }
+        for commit in waiting:
+            for filename in lost:
+                commit.files.pop(filename, None)
 
     def commit_done(self):
         pass
@@ -283,18 +314,17 @@ class Storage(local.Storage):
     def file_write(self, filename: str, content, mode="w") -> None:
         # Only commit what actually happened on disk; so if this raises, there
         # is nothing to commit. The same is true for the functions below.
-        files = self._files_changed if self.file_exists(filename) else self._files_added
         super().file_write(filename, content, mode)
-        files.append(filename)
+        self._files[filename] = True
 
     def file_remove(self, filename: str) -> None:
         super().file_remove(filename)
-        self._files_removed.append(filename)
+        self._files[filename] = False
 
     def file_rename(self, old_filename: str, new_filename: str) -> None:
         super().file_rename(old_filename, new_filename)
-        self._files_removed.append(old_filename)
-        self._files_added.append(new_filename)
+        self._files[old_filename] = False
+        self._files[new_filename] = True
 
 
 @click_helper.extend

@@ -2,6 +2,7 @@ import json
 import os
 import pytest
 import shutil
+import subprocess
 import time
 
 from playwright.sync_api import Page, expect
@@ -109,7 +110,7 @@ def test_index_bad_page(page: Page, index, server_log):
     assert page.locator('a[href="/en/IndexBad"]').count() == 1
 
 
-def test_index_bad_template_fixed_by_edit(page: Page, login, index):
+def test_index_bad_template_fixed_by_edit(page: Page, login, index, data_folder, request):
     """Check that fixing a template with an edit also indexes the pages that use it again."""
     write, reload = index
 
@@ -146,6 +147,22 @@ def test_index_bad_template_fixed_by_edit(page: Page, login, index):
             break
         assert time.time() < deadline, "Pages that use the template are not indexed again"
         time.sleep(0.05)
+
+    # The template is removed from disk after this test, so also remove it from
+    # git. Otherwise git never matches what is on disk for the next tests.
+    if request.config.getoption("--storage") == "git":
+
+        def git(*args):
+            command = ["git", "-C", data_folder, "-c", "user.name=e2e", "-c", "user.email=e2e@localhost", *args]
+            return subprocess.run(command, capture_output=True, check=True, text=True).stdout
+
+        filename = "Template/en/IndexBroken.mediawiki"
+        deadline = time.time() + 60
+        while not git("log", "--format=%H", "--", filename):
+            assert time.time() < deadline, "The edit is not committed"
+            time.sleep(0.05)
+        git("rm", "--cached", "--quiet", "--", filename)
+        git("commit", "--quiet", "-m", "Remove template of test")
 
 
 def test_index_one_at_a_time(page: Page, index, server_log):
