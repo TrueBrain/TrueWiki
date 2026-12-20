@@ -44,9 +44,6 @@ def save(user, old_page: str, new_page: str, content: str, payload, summary: str
         create_new = False
         commit_message = f"modified: {old_page}"
 
-    if summary:
-        commit_message += f"\n\nUser Summary: {summary}"
-
     old_filename = wiki_page.page_ondisk_name(old_page)
 
     # If we are not renaming to the same page (in lower-case), ensure we are
@@ -114,6 +111,9 @@ def save(user, old_page: str, new_page: str, content: str, payload, summary: str
 
     # Inform the namespace of the edit.
     wiki_page.edit_callback(old_page, new_page, payload, execute=True)
+
+    if summary:
+        commit_message += f"\n\nUser Summary: {summary}"
 
     singleton.STORAGE.commit(user, commit_message)
 
