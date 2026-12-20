@@ -119,8 +119,10 @@ Options:
   --port INTEGER                  Port of the web server  [default: 80]
   --storage [github|gitlab|git|local]
                                   [required]
-  --frontend-url TEXT             URL of the frontend, used for creating
-                                  absolute links in the sitemap.xml
+  --frontend-url TEXT             URL of the frontend, used for absolute links
+                                  in the sitemap.xml, to recognize requests from
+                                  the wiki itself, and to only send cookies over
+                                  HTTPS if it starts with https://
   --cache-time INTEGER            Cache time of uploaded images (in seconds)
                                   [default: 300]
   --reload-secret TEXT            Secret to allow an index reload. Always use

@@ -3,6 +3,9 @@ import secrets
 from aiohttp import web
 
 from .base import User as BaseUser
+from ..user_session import get_login_expire, set_cookie
+
+STATE_COOKIE_NAME = "wiki_oauth_state"
 
 _states = {}
 
@@ -55,7 +58,9 @@ class User(BaseUser):
             kwargs["scope"] = self.scope
 
         authorize_url = self._oauth2.get_authorize_url(**kwargs)
-        return web.HTTPFound(location=authorize_url)
+        response = web.HTTPFound(location=authorize_url)
+        set_cookie(response, STATE_COOKIE_NAME, self._state, get_login_expire())
+        return response
 
     @staticmethod
     def get_by_state(state):
@@ -101,6 +106,10 @@ class User(BaseUser):
     @staticmethod
     async def login_oauth2_callback(request):
         state = in_query_oauth2_state(request.query.get("state"))
+        # Check this before looking up the state, as that also forgets it; another
+        # browser should not be able to cancel this login.
+        if request.cookies.get(STATE_COOKIE_NAME) != state:
+            return web.HTTPBadRequest(text="This login was not started in this browser. Please try again.")
         user = User.get_by_state(state)
         if user is None:
             return web.HTTPNotFound()
