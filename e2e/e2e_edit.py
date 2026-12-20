@@ -1,3 +1,5 @@
+import pytest
+
 from playwright.sync_api import Page, expect
 
 
@@ -96,6 +98,7 @@ def test_rename_page(page: Page, login):
     page.wait_for_url("http://localhost:8080/edit/en/Main%20Page")
 
     page.locator("[name=page]").fill("en/Main Page2")
+    page.locator("[name=summary]").fill("Renamed")
     with page.expect_navigation():
         page.locator("[name=save]").click()
     page.wait_for_url("http://localhost:8080/en/Main%20Page2")
@@ -293,3 +296,32 @@ def test_language_bar(page: Page):
 
     expect(page.locator('strong:has-text("en")')).to_be_visible()
     expect(page.locator("#language-bar >> text=de")).to_be_visible()
+
+
+FILE = {"name": "test.txt", "mimeType": "text/plain", "buffer": b"test"}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"content": None},
+        {"summary": None},
+        {"edit-nonce": None},
+        {"content": FILE},
+        {"summary": FILE},
+        {"edit-nonce": FILE},
+        {"page": FILE},
+        {"page-language": FILE},
+        {"page-language": "en", "page-name": FILE},
+        {"page-language": "en", "page-namespace": FILE},
+        {"file": "not a file"},
+    ],
+)
+def test_edit_invalid_field(page: Page, login, changes):
+    """A field that is missing, or is of the wrong type, is a bad request."""
+    fields = {"content": "Invalid", "summary": "", "edit-nonce": "0", "save": "Save"}
+    fields.update(changes)
+    fields = {name: value for name, value in fields.items() if value is not None}
+
+    response = page.request.post("http://localhost:8080/edit/File/en/Invalid.png", multipart=fields)
+    assert response.status == 400

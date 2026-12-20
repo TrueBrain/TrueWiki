@@ -1,6 +1,7 @@
 import click
 import logging
 import posixpath
+import unicodedata
 import urllib
 
 from aiohttp import web
@@ -54,6 +55,19 @@ def _validate_page(page: str) -> None:
     #   /en/test/../ -> /en/
     if fullpath != page:
         raise web.HTTPFound(local_redirect(fullpath))
+
+
+def _get_text_field(payload, name: str, default: str = None) -> str:
+    value = payload.get(name, default)
+    if not isinstance(value, str):
+        raise web.HTTPBadRequest(reason=f'Field "{name}" is missing or is not text.')
+    return value
+
+
+def _to_single_line(text: str) -> str:
+    """Replace control characters (like newlines) with a space, and collapse all whitespace."""
+    text = "".join(" " if unicodedata.category(letter) == "Cc" else letter for letter in text)
+    return " ".join(text.split())
 
 
 @routes.get("/")
@@ -182,11 +196,14 @@ async def edit_page_post(request):
             "Your changes were not saved. Please make the file smaller and try again.",
             status=413,
         )
-    if "content" not in payload:
-        raise web.HTTPNotFound()
-    content = payload["content"].replace("\r", "")
-    summary = payload["summary"].replace("\r", "")
-    user_edit_nonce = payload["edit-nonce"].replace("\r", "")
+    content = _get_text_field(payload, "content").replace("\r", "")
+    # The HTML form only allows a single line, so enforce the same here. Otherwise
+    # the summary can add trailers (like "Co-authored-by") to the commit message.
+    summary = _to_single_line(_get_text_field(payload, "summary"))
+    user_edit_nonce = _get_text_field(payload, "edit-nonce")
+    # Without a file selected, browsers send this field empty.
+    if payload.get("file") and not isinstance(payload["file"], web.FileField):
+        raise web.HTTPBadRequest(reason='Field "file" is not a file.')
 
     # Make sure summary is not more than 500 chars. This is normally limited
     # by the HTML form itself, so if this is somehow longer, people have
@@ -198,10 +215,12 @@ async def edit_page_post(request):
     # Make sure that page names don't contain /../ or anything silly.
     if "page-language" in payload:
         new_page = page_picker.join(
-            payload.get("page-namespace", ""), payload["page-language"], payload.get("page-name", "")
+            _get_text_field(payload, "page-namespace", ""),
+            _get_text_field(payload, "page-language"),
+            _get_text_field(payload, "page-name", ""),
         )
     else:
-        new_page = payload.get("page", page)
+        new_page = _get_text_field(payload, "page", page)
     filename = posixpath.basename(new_page)
     path = posixpath.normpath(posixpath.dirname(new_page))
     new_page = f"{path}/{filename}"
