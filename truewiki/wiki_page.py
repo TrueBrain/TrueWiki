@@ -130,6 +130,11 @@ class WikiPage(Page):
         if page == "License":
             return True
 
+        # This can be called with any name, for example by #ifexist. Never look
+        # on disk for an illegal name, as it could point outside the storage.
+        if _check_illegal_names(page):
+            return False
+
         namespace = page.split("/")[0]
         return NAMESPACES.get(namespace, NAMESPACE_DEFAULT_PAGE).page_exists(page)
 
