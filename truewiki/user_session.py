@@ -52,14 +52,30 @@ def delete_user(user):
     del _sessions_by_bearer[user.bearer_token]
 
 
+def _is_https():
+    return (singleton.FRONTEND_URL or "").startswith("https://")
+
+
+def _cookie_name(name):
+    # With this prefix, browsers only accept the cookie from this exact host
+    # over HTTPS. Otherwise another subdomain could set it, and by that log you
+    # in to somebody else's account.
+    return f"__Host-{name}" if _is_https() else name
+
+
+def get_cookie(request, name):
+    return request.cookies.get(_cookie_name(name))
+
+
 def set_cookie(response, name, value, max_age):
     response.set_cookie(
-        name,
+        _cookie_name(name),
         value,
         max_age=max_age,
         httponly=True,
         samesite="Lax",
-        secure=(singleton.FRONTEND_URL or "").startswith("https://"),
+        # The prefix also requires a path of "/" and no domain; that is the default.
+        secure=_is_https(),
     )
 
 
@@ -80,7 +96,7 @@ def set_login_cookie(response, method, state, location):
 def get_login_redirect_uri(request, method, state):
     """Validate this browser started this login, and return where to go to after it."""
     prefix = f"{method}:{state}:"
-    cookie = request.cookies.get(LOGIN_COOKIE_NAME, "")
+    cookie = get_cookie(request, LOGIN_COOKIE_NAME) or ""
     if not cookie.startswith(prefix):
         raise web.HTTPBadRequest(text="This login was not started in this browser, or it expired. Please try again.")
 
@@ -159,7 +175,7 @@ def remove_session_cookie(response):
 
 @routes.get("/user/logout")
 async def user_logout(request):
-    user = get_user_by_bearer(request.cookies.get(SESSION_COOKIE_NAME))
+    user = get_user_by_bearer(get_cookie(request, SESSION_COOKIE_NAME))
     if user:
         user.logout()
 

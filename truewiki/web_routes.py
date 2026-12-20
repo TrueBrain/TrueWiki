@@ -24,6 +24,7 @@ from .views import (
 )
 from .user_session import (
     SESSION_COOKIE_NAME,
+    get_cookie,
     get_user_by_bearer,
     local_redirect,
 )
@@ -87,7 +88,7 @@ async def index(request):
 async def user_login(request):
     location = request.query.get("location")
 
-    user = get_user_by_bearer(request.cookies.get(SESSION_COOKIE_NAME))
+    user = get_user_by_bearer(get_cookie(request, SESSION_COOKIE_NAME))
     if user:
         return web.HTTPFound(location=local_redirect(location or ""))
 
@@ -120,7 +121,7 @@ async def healthz_handler(request):
 
 @routes.get("/License")
 async def license_page(request):
-    user = get_user_by_bearer(request.cookies.get(SESSION_COOKIE_NAME))
+    user = get_user_by_bearer(get_cookie(request, SESSION_COOKIE_NAME))
     return license.view(user)
 
 
@@ -167,7 +168,7 @@ async def edit_page(request):
     page = request.match_info["page"]
     _validate_page(page)
 
-    user = get_user_by_bearer(request.cookies.get(SESSION_COOKIE_NAME))
+    user = get_user_by_bearer(get_cookie(request, SESSION_COOKIE_NAME))
     if not user:
         location = urllib.parse.quote(page)
         return web.HTTPFound(f"/user/login?location=edit/{location}")
@@ -180,7 +181,7 @@ async def edit_page_post(request):
     page = request.match_info["page"]
     _validate_page(page)
 
-    user = get_user_by_bearer(request.cookies.get(SESSION_COOKIE_NAME))
+    user = get_user_by_bearer(get_cookie(request, SESSION_COOKIE_NAME))
     if not user:
         location = urllib.parse.quote(page)
         return web.HTTPFound(f"/user/login?location=edit/{location}")
@@ -240,7 +241,7 @@ async def edit_page_post(request):
 
 @routes.get("/{page:.*}.mediawiki")
 async def source_page(request):
-    user = get_user_by_bearer(request.cookies.get(SESSION_COOKIE_NAME))
+    user = get_user_by_bearer(get_cookie(request, SESSION_COOKIE_NAME))
 
     page = request.match_info["page"]
     _validate_page(page)
@@ -250,7 +251,7 @@ async def source_page(request):
 
 @routes.get("/{page:.*}")
 async def html_page(request):
-    user = get_user_by_bearer(request.cookies.get(SESSION_COOKIE_NAME))
+    user = get_user_by_bearer(get_cookie(request, SESSION_COOKIE_NAME))
 
     page = request.match_info["page"]
     _validate_page(page)
