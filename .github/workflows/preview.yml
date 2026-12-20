@@ -1,48 +1,39 @@
 name: Preview
 
 on:
-  pull_request_target:
-    types:
-    - labeled
-    - synchronize
+  push:
     branches:
     - main
 
 # Every job asks for only what it needs.
 permissions: {}
 
+# Only the latest version of main matters.
+concurrency:
+  group: preview
+  cancel-in-progress: true
+
 jobs:
-  preview:
+  build:
     permissions:
       contents: read
-      issues: write
       packages: write
-      pull-requests: write
 
-    # Only adding the label deploys; a later push needs a new look first.
-    if: ${{ github.event.action == 'labeled' && github.event.label.name == 'preview' }}
-    name: Preview
-    uses: OpenTTD/actions/.github/workflows/rw-entry-preview-docker-nomad.yml@b5f0c8aeee77c3191f6ed68a359edef7386b58ac # v8.0.3
-    secrets:
-      NOMAD_SERVICE_PREVIEW_KEY: ${{ secrets.NOMAD_SERVICE_PREVIEW_KEY }}
+    name: Build
+    uses: OpenTTD/actions/.github/workflows/rw-docker-build.yml@b5f0c8aeee77c3191f6ed68a359edef7386b58ac # v8.0.3
     with:
+      publish: true
+
+  deploy:
+    needs:
+    - build
+
+    name: Deploy
+    uses: OpenTTD/actions/.github/workflows/rw-nomad-deploy.yml@b5f0c8aeee77c3191f6ed68a359edef7386b58ac # v8.0.3
+    secrets:
+      NOMAD_SERVICE_KEY: ${{ secrets.NOMAD_SERVICE_PREVIEW_KEY }}
+    with:
+      environment: Preview
       service: wiki-preview
       url: https://wiki-preview.openttd.org/
-
-  unlabel:
-    permissions:
-      pull-requests: write
-
-    if: ${{ github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'preview') }}
-    name: Remove preview label
-    runs-on: ubuntu-latest
-
-    # A running preview adds the label back when it finishes; wait for that.
-    concurrency:
-      group: preview
-
-    steps:
-    - name: Remove preview label
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.number }}/labels/preview"
+      version: "@sha256:${{ needs.build.outputs.digest }}"
