@@ -39,3 +39,21 @@ def test_preview_invalid_slash(page: Page, login):
     page.wait_for_url("http://localhost:8080/edit/en/Main%20Page")
 
     expect(page.locator('text=Page name "en/Main Page/" cannot end with a "/".')).to_be_visible()
+
+
+def test_preview_html_in_fields(page: Page, login):
+    """HTML and wikitext in the page name and summary should be shown as text."""
+    page.goto("http://localhost:8080/edit/en/Main%20Page")
+
+    name = 'en/"><form id=injected>|}}{{page}}'
+    summary = '"><form id=injected>{{page}}'
+    page.locator("[name=page]").fill(name)
+    page.locator("[name=summary]").fill(summary)
+    with page.expect_navigation():
+        page.locator("[name=preview]").click()
+    page.wait_for_url("http://localhost:8080/edit/en/Main%20Page")
+
+    expect(page.locator(f"main li:has-text('Page name \"{name}\" contains')")).to_be_visible()
+    expect(page.locator("[name=page]")).to_have_value(name)
+    expect(page.locator("[name=summary]")).to_have_value(summary)
+    expect(page.locator("#injected")).to_have_count(0)

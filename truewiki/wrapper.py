@@ -31,7 +31,9 @@ def wrap_page(page, wrapper, variables, templates):
         variables["create_page_name"] = wiki_page.get_create_page_name(page)
         variables["repository_url"] = singleton.STORAGE.get_repository_url()
 
-    variables["language"] = wiki_page.page_get_language(page) or ""
+    # On error pages the page name can be invalid; never use the language of those.
+    is_valid = wiki_page.page_is_valid(page) is None
+    variables["language"] = (wiki_page.page_get_language(page) or "") if is_valid else ""
     variables["has_search"] = "1" if singleton.FRONTEND_URL else ""
 
     variables["css"] = config.HTML_SNIPPETS["css"]

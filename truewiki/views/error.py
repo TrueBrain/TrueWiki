@@ -1,3 +1,4 @@
+import html
 import wikitextparser
 
 from aiohttp import web
@@ -8,7 +9,7 @@ from ..wiki_page import WikiPage
 from ..wrapper import wrap_page
 
 
-def view(user, page: str, message: str, status: int = 404) -> web.Response:
+def view(user, page: str, message: str, status: int = 404, suggestion: str = None) -> web.Response:
     wiki_page = WikiPage(page)
 
     variables = {
@@ -16,11 +17,14 @@ def view(user, page: str, message: str, status: int = 404) -> web.Response:
         "user_settings_url": user.get_settings_url() if user else "",
     }
 
-    wtp = wikitextparser.parse(message)
-    wikilink.replace(wiki_page, wtp)
+    content = html.escape(message)
+    if suggestion:
+        wtp = wikitextparser.parse(f"[[{suggestion}]]")
+        wikilink.replace(wiki_page, wtp)
+        content += f" {wtp.string}?"
 
     templates = {
-        "content": wtp.string,
+        "content": content,
         "breadcrumbs": breadcrumb.create(page),
     }
     body = wrap_page(page, "Error", variables, templates)

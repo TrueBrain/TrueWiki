@@ -61,9 +61,9 @@
         </div>
         }}
         <main>
-            {{#if:{{{page_error|}}}|
+            {{#if:{{{has_page_error|}}}|
             <h3><font color="red">Error saving page</font></h3>
-                <ul><li>{{{page_error|}}}</li></ul>
+                <ul><li>{{page_error}}</li></ul>
             }}
             {{#if:{{{has_errors|}}}|
             <h3>Problems</h3>
@@ -98,10 +98,10 @@
 
             {{#if:{{{does_exist|}}}|
             {{#if:{{{has_used_on_pages|}}}|
-            <input type="text" value="{{{new_page}}}" style="width: 100%;" disabled />
+            <input type="text" value="{{new_page}}" style="width: 100%;" disabled />
             <span id="no-rename">Pages cannot be renamed if they are used by other pages. Still want to rename? Create a <a href="{{{repository_url}}}/pulls" target="_new">Pull Request</a> or <a href="{{{repository_url}}}/issues" target="_new">Issue</a>.</span>
             |
-            <input type="text" name="page" value="{{{new_page}}}" style="width: 100%;" />
+            <input type="text" name="page" value="{{new_page}}" style="width: 100%;" />
             }}
             |
             {{page_picker}}

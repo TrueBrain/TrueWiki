@@ -56,7 +56,8 @@ def view(user, page: str, if_modified_since, if_none_match) -> web.Response:
         return error.view(
             user,
             page,
-            f'"{page}" does not exist; did you mean [[{correct_page}]]?',
+            f'"{page}" does not exist; did you mean',
+            suggestion=correct_page,
         )
 
     status_code = 200 if wiki_page.page_exists(page) else 404

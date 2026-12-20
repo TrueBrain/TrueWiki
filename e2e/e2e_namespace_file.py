@@ -514,3 +514,17 @@ def test_file_view(page: Page, login):
 
     expect(page.locator('img[alt="/File/en/Test.png"]')).to_be_visible()
     expect(page.locator("text=Test.png")).to_be_visible()
+
+
+def test_file_html_in_filename(page: Page, login):
+    """HTML in the name of an uploaded file should be shown as text."""
+    page.goto("http://localhost:8080/edit/File/en/Html.png")
+
+    page.locator("[name=file]").set_input_files(
+        {"name": "<form id=injected>.txt", "mimeType": "text/plain", "buffer": b"text"}
+    )
+    with page.expect_navigation():
+        page.locator("[name=save]").click()
+
+    expect(page.locator('text=Uploaded file "<form id=injected>.txt" is not a valid image.')).to_be_visible()
+    expect(page.locator("#injected")).to_have_count(0)
