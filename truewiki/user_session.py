@@ -9,7 +9,6 @@ from openttd_helpers import click_helper
 from . import singleton
 
 _sessions_by_bearer = {}
-_sessions_by_code = {}
 
 _methods = {}
 
@@ -17,14 +16,11 @@ TIME_BETWEEN_CHECKS = None
 SESSION_EXPIRE = None
 LOGIN_EXPIRE = None
 SESSION_COOKIE_NAME = "wiki_sid"
+LOGIN_COOKIE_NAME = "wiki_login"
+# Browsers refuse cookies over 4 KiB, and proxies often limit the size of headers.
+LOGIN_LOCATION_MAX_LENGTH = 2048
 
 routes = web.RouteTableDef()
-
-
-def create_user_with_method(method, redirect_uri):
-    user = _methods[method](redirect_uri)
-    _sessions_by_code[user.code] = user
-    return user
 
 
 def create_bearer_token():
@@ -48,25 +44,12 @@ def get_user_by_bearer(bearer_token):
     return user.check_expire()
 
 
-def get_user_by_code(code):
-    user = _sessions_by_code.get(code)
-    if not user:
-        return None
-
-    return user.check_expire()
-
-
-def handover_to_bearer(user, bearer_token):
-    _sessions_by_bearer[bearer_token] = user
-    del _sessions_by_code[user.code]
-    user.code = None
+def add_user(user):
+    _sessions_by_bearer[user.bearer_token] = user
 
 
 def delete_user(user):
-    if user.bearer_token:
-        del _sessions_by_bearer[user.bearer_token]
-    if user.code:
-        del _sessions_by_code[user.code]
+    del _sessions_by_bearer[user.bearer_token]
 
 
 def set_cookie(response, name, value, max_age):
@@ -78,6 +61,35 @@ def set_cookie(response, name, value, max_age):
         samesite="Lax",
         secure=(singleton.FRONTEND_URL or "").startswith("https://"),
     )
+
+
+def set_login_cookie(response, method, state, location):
+    """
+    Remember a login that is started in a cookie, not on the server.
+
+    Anyone can start as many logins as they like, so this shouldn't cost us any
+    memory. It also means only the browser that started a login can finish it.
+    """
+    location = urllib.parse.quote(location, safe="", errors="replace")
+    if len(location) > LOGIN_LOCATION_MAX_LENGTH:
+        location = ""
+
+    set_cookie(response, LOGIN_COOKIE_NAME, f"{method}:{state}:{location}", LOGIN_EXPIRE)
+
+
+def get_login_redirect_uri(request, method, state):
+    """Validate this browser started this login, and return where to go to after it."""
+    prefix = f"{method}:{state}:"
+    cookie = request.cookies.get(LOGIN_COOKIE_NAME, "")
+    if not cookie.startswith(prefix):
+        raise web.HTTPBadRequest(text="This login was not started in this browser, or it expired. Please try again.")
+
+    # Anything can be in a cookie, so make sure this is a local page only now.
+    return local_redirect(urllib.parse.unquote(cookie[len(prefix) :]))
+
+
+def remove_login_cookie(response):
+    set_cookie(response, LOGIN_COOKIE_NAME, "", 0)
 
 
 def get_user_methods():
@@ -105,16 +117,10 @@ async def check_expire():
         # otherwise.
         for user in list(_sessions_by_bearer.values()):
             user.check_expire()
-        for user in list(_sessions_by_code.values()):
-            user.check_expire()
 
 
 def get_session_expire():
     return SESSION_EXPIRE
-
-
-def get_login_expire():
-    return LOGIN_EXPIRE
 
 
 def local_redirect(page):
@@ -134,11 +140,17 @@ async def user_login(request):
     else:
         return web.HTTPNotFound()
 
+    location = post_data.get("location", "")
+    # This is a file if somebody has been messing with the form.
+    if not isinstance(location, str):
+        location = ""
     # The login form already URL-encodes the location.
-    redirect_uri = local_redirect(urllib.parse.unquote(post_data.get("location", "")))
+    location = urllib.parse.unquote(location)
 
-    user = create_user_with_method(method, redirect_uri)
-    return user.get_authorize_page()
+    state = secrets.token_hex(16)
+    response = get_user_method(method)().get_authorize_page(state)
+    set_login_cookie(response, method, state, location)
+    return response
 
 
 def remove_session_cookie(response):

@@ -30,8 +30,8 @@ class User(BaseUser):
     method = "gitlab"
     scope = "read_user"
 
-    def __init__(self, redirect_uri):
-        super().__init__(redirect_uri)
+    def __init__(self):
+        super().__init__()
 
         if not GITLAB_CLIENT_ID or not GITLAB_CLIENT_SECRET:
             raise Exception("GITLAB_CLIENT_ID and GITLAB_CLIENT_SECRET should be set via environment")
@@ -47,7 +47,7 @@ class User(BaseUser):
     @staticmethod
     @routes.get("/user/gitlab-callback")
     async def login_gitlab_callback(request):
-        return await BaseUser.login_oauth2_callback(request)
+        return await User.login_oauth2_callback(request)
 
     @staticmethod
     def get_description():

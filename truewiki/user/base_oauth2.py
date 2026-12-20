@@ -1,13 +1,7 @@
-import secrets
-
 from aiohttp import web
 
 from .base import User as BaseUser
-from ..user_session import get_login_expire, set_cookie
-
-STATE_COOKIE_NAME = "wiki_oauth_state"
-
-_states = {}
+from ..user_session import get_login_redirect_uri, remove_login_cookie
 
 
 def in_query_oauth2_code(code):
@@ -39,18 +33,9 @@ class User(BaseUser):
     _oauth2 = None
     _redirect_uri = None
 
-    def get_authorize_page(self):
-        # Chance on collision is really low, but would be really annoying. So
-        # simply protect against it by looking for an unused UUID.
-        state = secrets.token_hex(16)
-        while state in _states:
-            state = secrets.token_hex(16)
-        self._state = state
-
-        _states[self._state] = self
-
+    def get_authorize_page(self, state):
         kwargs = {
-            "state": self._state,
+            "state": state,
         }
         if self._redirect_uri:
             kwargs["redirect_uri"] = self._redirect_uri
@@ -58,30 +43,7 @@ class User(BaseUser):
             kwargs["scope"] = self.scope
 
         authorize_url = self._oauth2.get_authorize_url(**kwargs)
-        response = web.HTTPFound(location=authorize_url)
-        set_cookie(response, STATE_COOKIE_NAME, self._state, get_login_expire())
-        return response
-
-    @staticmethod
-    def get_by_state(state):
-        if state not in _states:
-            return None
-
-        user = _states[state]
-        user._forget_oauth2_state()
-
-        return user
-
-    def logout(self):
-        self._forget_oauth2_state()
-
-        super().logout()
-
-    def _forget_oauth2_state(self):
-        if self._state:
-            del _states[self._state]
-
-        self._state = None
+        return web.HTTPFound(location=authorize_url)
 
     async def get_user_information(self, code):
         kwargs = {
@@ -103,25 +65,22 @@ class User(BaseUser):
 
         return True
 
-    @staticmethod
-    async def login_oauth2_callback(request):
+    @classmethod
+    async def login_oauth2_callback(cls, request):
         state = in_query_oauth2_state(request.query.get("state"))
-        # Check this before looking up the state, as that also forgets it; another
-        # browser should not be able to cancel this login.
-        if request.cookies.get(STATE_COOKIE_NAME) != state:
-            return web.HTTPBadRequest(text="This login was not started in this browser. Please try again.")
-        user = User.get_by_state(state)
-        if user is None:
-            return web.HTTPNotFound()
+        redirect_uri = get_login_redirect_uri(request, cls.method, state)
 
         # If "code" is not set, this is most likely a "Cancel" action of the
         # user on the Authorize page. So do the only thing we can do ..
         # redirect the user to the redirect-uri, and let him continue his
         # journey.
-        if "code" not in request.query:
-            return web.HTTPFound(location=f"{user.redirect_uri}")
+        if "code" in request.query:
+            code = in_query_oauth2_code(request.query.get("code"))
 
-        code = in_query_oauth2_code(request.query.get("code"))
-        if not await user.get_user_information(code):
-            return web.HTTPFound(location=f"{user.redirect_uri}")
-        return user.validate()
+            user = cls()
+            if await user.get_user_information(code):
+                return user.validate(redirect_uri)
+
+        response = web.HTTPFound(location=redirect_uri)
+        remove_login_cookie(response)
+        return response

@@ -29,8 +29,8 @@ class User(BaseUser):
     method = "microsoft"
     scope = "https://graph.microsoft.com/User.Read"
 
-    def __init__(self, redirect_uri):
-        super().__init__(redirect_uri)
+    def __init__(self):
+        super().__init__()
 
         if not MICROSOFT_CLIENT_ID or not MICROSOFT_CLIENT_SECRET:
             raise Exception("MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET should be set via environment")
@@ -44,7 +44,7 @@ class User(BaseUser):
     @staticmethod
     @routes.get("/user/microsoft-callback")
     async def login_microsoft_callback(request):
-        return await BaseUser.login_oauth2_callback(request)
+        return await User.login_oauth2_callback(request)
 
     @staticmethod
     def get_description():
