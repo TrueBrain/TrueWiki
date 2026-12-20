@@ -1,4 +1,5 @@
 import click
+import hmac
 import logging
 import posixpath
 import unicodedata
@@ -100,12 +101,21 @@ async def reload(request):
     if RELOAD_SECRET is None:
         return web.HTTPNotFound()
 
-    data = await request.json()
-
-    if "secret" not in data:
+    try:
+        data = await request.json()
+    except ValueError:
         return web.HTTPNotFound()
 
-    if data["secret"] != RELOAD_SECRET:
+    secret = data.get("secret") if isinstance(data, dict) else None
+    if not isinstance(secret, str):
+        return web.HTTPNotFound()
+
+    # Compare as bytes, as compare_digest() refuses non-ASCII strings. JSON can
+    # contain lone surrogates, which only encode with "surrogatepass".
+    if not hmac.compare_digest(
+        secret.encode(errors="surrogatepass"),
+        RELOAD_SECRET.encode(errors="surrogatepass"),
+    ):
         return web.HTTPNotFound()
 
     singleton.STORAGE.reload()
