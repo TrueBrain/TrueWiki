@@ -52,7 +52,7 @@ def create_body(
             template = template[len("Page:") :]
 
         templates_used.append(f"<li>[[{prefix}{template}]]</li>")
-    errors = [f"<li>{error}</li>" for error in wiki_page.errors]
+    errors = [f"<li>{html.escape(error)}</li>" for error in wiki_page.errors]
 
     used_on_pages = []
     for dependency in wiki_page.get_used_on_pages():

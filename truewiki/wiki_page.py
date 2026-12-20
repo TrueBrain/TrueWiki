@@ -65,9 +65,8 @@ def _check_illegal_names(page: str) -> Optional[str]:
     for letter in page:
         if unicodedata.category(letter)[0] == "C":
             return (
-                f'Page name "{page}" contains '
-                '<a href="https://en.wikipedia.org/wiki/Control_character" target="_new">Control Characters</a>, '
-                "which is not allowed."
+                f'Page name "{page}" contains control characters '
+                "(https://en.wikipedia.org/wiki/Control_character), which is not allowed."
             )
 
     return None
@@ -193,6 +192,10 @@ class WikiPage(Page):
             namespace = None
 
         return NAMESPACES.get(namespace, NAMESPACE_DEFAULT_TEMPLATE).template_load(template)
+
+    def template_missing(self, template: str) -> str:
+        # template_load() returns a link to create the template if it doesn't exist.
+        return self.template_load(template)
 
     def template_exists(self, template: str) -> bool:
         error = self.template_is_valid(template)
