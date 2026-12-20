@@ -2,7 +2,6 @@ import asyncio
 import click
 import json
 import logging
-import os
 import re
 
 from aiohttp import web
@@ -243,8 +242,8 @@ def main(bind, port, storage, frontend_url, cache_time, remote_ip_header, valida
         webapp.middlewares.insert(0, remote_ip_header_middleware)
 
     # Ensure these folders exists, otherwise add_static() will complain.
-    os.makedirs(f"{instance.folder}/File", exist_ok=True)
-    os.makedirs(f"{instance.folder}/static", exist_ok=True)
+    instance.dir_make("File")
+    instance.dir_make("static")
 
     webapp.router.add_static("/uploads", f"{instance.folder}/File/")
     webapp.router.add_static("/static/truewiki", "static/truewiki/")

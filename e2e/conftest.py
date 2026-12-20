@@ -49,6 +49,12 @@ async def _run_server(storage):
     with open("data/Page/de/.keep", "w") as f:
         pass
 
+    # Try to use a file outside the data folder as favicon.
+    with open("data/.truewiki.yml", "w") as f:
+        f.write("favicon: /../outside.txt")
+    with open("outside.txt", "w") as f:
+        f.write("Outside content")
+
     # Run TrueWiki, with coverage enabled.
     command = ["coverage", "run"]
     command.extend(
