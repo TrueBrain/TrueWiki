@@ -299,8 +299,11 @@ This will start the server on port 8000 for you to work with locally.
 
 ```bash
 docker build -t truebrain/truewiki:local .
-docker run --rm -p 127.0.0.1:8000:80 -v "`pwd`/data:/data" -v "`pwd`/cache:/cache" truebrain/truewiki:local
+docker run --rm -p 127.0.0.1:8000:80 -e TRUEWIKI_USER=developer -v "`pwd`/data:/data" -v "`pwd`/cache:/cache" truebrain/truewiki:local
 ```
+
+The `developer` user-backend lets anyone log in under any name, without a password.
+Only use it locally, and never in production.
 
 ### End-to-end tests
 
