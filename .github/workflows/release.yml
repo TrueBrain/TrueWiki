@@ -8,10 +8,17 @@ on:
     types:
     - published
 
+# Every job asks for only what it needs.
+permissions: {}
+
 jobs:
   release:
+    permissions:
+      contents: read
+      packages: write
+
     name: Release
-    uses: OpenTTD/actions/.github/workflows/rw-entry-release-docker-nomad.yml@v8
+    uses: OpenTTD/actions/.github/workflows/rw-entry-release-docker-nomad.yml@b5f0c8aeee77c3191f6ed68a359edef7386b58ac # v8.0.3
     secrets:
       NOMAD_SERVICE_PROD_KEY: ${{ secrets.NOMAD_SERVICE_PROD_KEY }}
     with:

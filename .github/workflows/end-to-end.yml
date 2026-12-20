@@ -8,8 +8,14 @@ on:
     branches:
     - main
 
+# Every job asks for only what it needs.
+permissions: {}
+
 jobs:
   playwright:
+    permissions:
+      contents: read
+
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -23,19 +29,21 @@ jobs:
           storage: gitlab
         - name: GitHub - App
           storage: github
-          unset: TRUEWIKI_STORAGE_GITHUB_PRIVATE_KEY
+          auth: app
         - name: GitHub - Deploy Key
           storage: github
-          unset: TRUEWIKI_STORAGE_GITHUB_APP_KEY
+          auth: deploy-key
 
     name: Playwright (${{ matrix.name }})
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Set up Python 3.11
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: 3.11
         cache: 'pip'
@@ -43,7 +51,7 @@ jobs:
           e2e/requirements.base
           requirements.txt
 
-    - uses: actions/cache@v6
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       name: Cache Playwright
       id: playwright-cache
       with:
@@ -65,21 +73,18 @@ jobs:
 
     - name: Playwright (storage=${{ matrix.storage }})
       run: |
-        if [ -n "${{ matrix.unset }}" ]; then
-          unset ${{ matrix.unset }}
-        fi
-
         COVERAGE_RCFILE="$(pwd)/.coveragerc" COVERAGE_FILE="$(pwd)/.coverage" pytest e2e -v --storage ${{ matrix.storage }}
         coverage combine
         coverage report -m
         coverage xml
+      # Every job only gets the secrets it needs; the others are empty.
       env:
-        TRUEWIKI_STORAGE_GITHUB_PRIVATE_KEY: ${{ secrets.E2E_STORAGE_GITHUB_PRIVATE_KEY }}
-        TRUEWIKI_STORAGE_GITHUB_APP_ID: ${{ secrets.E2E_STORAGE_GITHUB_APP_ID }}
-        TRUEWIKI_STORAGE_GITHUB_APP_KEY: ${{ secrets.E2E_STORAGE_GITHUB_APP_KEY }}
-        TRUEWIKI_STORAGE_GITLAB_PRIVATE_KEY: ${{ secrets.E2E_STORAGE_GITLAB_PRIVATE_KEY }}
+        TRUEWIKI_STORAGE_GITHUB_PRIVATE_KEY: ${{ matrix.auth == 'deploy-key' && secrets.E2E_STORAGE_GITHUB_PRIVATE_KEY || '' }}
+        TRUEWIKI_STORAGE_GITHUB_APP_ID: ${{ matrix.auth == 'app' && secrets.E2E_STORAGE_GITHUB_APP_ID || '' }}
+        TRUEWIKI_STORAGE_GITHUB_APP_KEY: ${{ matrix.auth == 'app' && secrets.E2E_STORAGE_GITHUB_APP_KEY || '' }}
+        TRUEWIKI_STORAGE_GITLAB_PRIVATE_KEY: ${{ matrix.storage == 'gitlab' && secrets.E2E_STORAGE_GITLAB_PRIVATE_KEY || '' }}
 
     - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v7
+      uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
