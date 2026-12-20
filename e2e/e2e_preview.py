@@ -25,6 +25,23 @@ def test_preview_page(page: Page, login):
     expect(page.locator("text=My Third Edit")).to_be_visible()
 
 
+def test_preview_summary_single_line(page: Page, login):
+    """A summary is always a single line, also if the request didn't come from our form."""
+    response = page.request.post(
+        "http://localhost:8080/edit/en/Main%20Page",
+        form={
+            "content": "My Preview Edit",
+            "summary": "  First\r\n\r\nCo-authored-by: Second\tThird\x00Fourth\n",
+            "edit-nonce": "0",
+            "preview": "Preview",
+        },
+    )
+    assert response.status == 200
+
+    page.set_content(response.text())
+    expect(page.locator("[name=summary]")).to_have_value("First Co-authored-by: Second Third Fourth")
+
+
 def test_preview_invalid_slash(page: Page, login):
     """You cannot name a page ending with a slash."""
     edit = page.locator("text=Edit Page")
