@@ -1,0 +1,136 @@
+import os
+import pytest
+import time
+
+from playwright.sync_api import Page
+
+URL = "http://localhost:8080"
+
+# More than the recursion limit of Python, which is 1000 by default.
+CHAIN_LENGTH = 1100
+
+
+@pytest.fixture
+def index(page: Page, request, data_folder, server_log):
+    """Give functions to write pages directly to disk, and to index them."""
+    if request.config.getoption("--storage") in ("github", "gitlab"):
+        pytest.skip("a reload drops commits of other tests that are not pushed yet")
+
+    filenames = set()
+
+    def write(name, content):
+        filename = f"{data_folder}/{name}.mediawiki"
+        os.makedirs(os.path.dirname(filename), exist_ok=True)
+        with open(filename, "wb") as fp:
+            fp.write(content)
+        filenames.add(filename)
+
+    def count_loads():
+        with open(server_log) as fp:
+            return fp.read().count("Loading metadata done")
+
+    def reload():
+        # Other tests can also have started a reload; wait for one that
+        # started after ours was requested.
+        loads = count_loads()
+        for _ in range(2):
+            assert page.request.post(f"{URL}/reload", data='{"secret": "e2e"}').status == 204
+
+        deadline = time.time() + 60
+        while count_loads() < loads + 2:
+            assert time.time() < deadline, "Server didn't finish indexing"
+            # This fails if the server is no longer running.
+            assert page.request.get(f"{URL}/healthz").status == 200
+            time.sleep(0.05)
+
+    yield write, reload
+
+    for filename in filenames:
+        os.remove(filename)
+    reload()
+
+
+def test_index_long_template_chain(page: Page, index):
+    """Check that changing a template with a very long chain of dependencies works."""
+    write, reload = index
+
+    write("Template/en/Chain0", b"first")
+    for i in range(1, CHAIN_LENGTH):
+        # With <noinclude>, every template only has to load one other template.
+        write(f"Template/en/Chain{i}", b"<noinclude>{{en/Chain%d}}</noinclude>" % (i - 1))
+    reload()
+
+    write("Template/en/Chain0", b"[[Category:en/Chain]]second")
+    reload()
+
+    page.goto(f"{URL}/Category/en/Chain")
+    assert page.locator('a[href="/Template/en/Chain0"]').count() > 0
+    assert page.locator('a[href="/Template/en/Chain1"]').count() > 0
+
+
+def test_index_bad_page(page: Page, index, server_log):
+    """Check that a page that can't be indexed is skipped, and indexed once it is fixed."""
+    write, reload = index
+
+    write("Page/en/IndexGood", b"[[Category:en/Index]]")
+    write("Page/en/IndexBad", b"[[Category:en/Index]]\xff")
+    reload()
+
+    page.goto(f"{URL}/Category/en/Index")
+    assert page.locator('a[href="/en/IndexGood"]').count() == 1
+    assert page.locator('a[href="/en/IndexBad"]').count() == 0
+    with open(server_log) as fp:
+        assert "Failed to index page 'Page/en/IndexBad'" in fp.read()
+
+    # An unchanged page that failed should be tried again on every reload.
+    with open(server_log) as fp:
+        failures = fp.read().count("Failed to index page 'Page/en/IndexBad'")
+    reload()
+    with open(server_log) as fp:
+        assert fp.read().count("Failed to index page 'Page/en/IndexBad'") > failures
+
+    write("Page/en/IndexBad", b"[[Category:en/Index]]")
+    reload()
+
+    page.goto(f"{URL}/Category/en/Index")
+    assert page.locator('a[href="/en/IndexGood"]').count() == 1
+    assert page.locator('a[href="/en/IndexBad"]').count() == 1
+
+
+def test_index_bad_template_fixed_by_edit(page: Page, login, index):
+    """Check that fixing a template with an edit also indexes the pages that use it again."""
+    write, reload = index
+
+    # Nothing is known yet about IndexNew when it fails.
+    write("Template/en/IndexBroken", b"[[Category:en/Broken]]")
+    write("Page/en/IndexOld", b"{{en/IndexBroken}}")
+    reload()
+    write("Template/en/IndexBroken", b"\xff")
+    write("Page/en/IndexNew", b"{{en/IndexBroken}}")
+    reload()
+
+    def edit(new_page, content, nonce):
+        return page.request.post(
+            f"{URL}/edit/Template/en/IndexBroken",
+            form={"page": new_page, "content": content, "summary": "", "edit-nonce": nonce, "save": "1"},
+        )
+
+    # The form can't show the broken template. But an edit with a wrong nonce
+    # isn't saved, and gives the form with the correct nonce.
+    page.set_content(edit("Template/en/IndexBroken", "", "wrong").text())
+    nonce = page.locator("[name=edit-nonce]").get_attribute("value")
+
+    # A failed page still counts as using the template.
+    response = edit("Template/en/IndexRenamed", "renamed", nonce)
+    assert "Cannot rename page as other pages depend on it." in response.text()
+
+    assert edit("Template/en/IndexBroken", "[[Category:en/Fixed]]", nonce).status == 200
+
+    # Indexing happens after the edit is answered.
+    deadline = time.time() + 10
+    while True:
+        page.goto(f"{URL}/Category/en/Fixed")
+        if page.locator('a[href="/en/IndexNew"]').count() and page.locator('a[href="/en/IndexOld"]').count():
+            break
+        assert time.time() < deadline, "Pages that use the template are not indexed again"
+        time.sleep(0.05)
