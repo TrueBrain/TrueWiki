@@ -230,7 +230,7 @@ async def _page_changed(page, notified=None):
             # One bad page should not prevent all others from being indexed.
             # Log it only once per (re)load, as it can be tried again many times.
             if page not in FAILED:
-                log.exception("Failed to index page '%s'; skipping it", page)
+                log.exception("Failed to index page %r; skipping it", page)
             FAILED.add(page)
             # Without a digest, the next (re)load tries it again too.
             PAGES[page]["digest"] = ""
