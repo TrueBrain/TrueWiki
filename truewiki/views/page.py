@@ -25,8 +25,6 @@ def _view(wiki_page, user, page: str) -> web.Response:
         "breadcrumbs": breadcrumb.create(page),
     }
     variables = {
-        "display_name": user.display_name if user else "",
-        "user_settings_url": user.get_settings_url() if user else "",
         "errors": len(wiki_page.errors) if wiki_page.errors else "",
         "create_in_folder": "",
     }
@@ -38,7 +36,7 @@ def _view(wiki_page, user, page: str) -> web.Response:
     templates["footer"] = wiki_page.add_footer(page)
     templates["content"] += wiki_page.add_content(page)
 
-    return wrap_page(page, "Page", variables, templates)
+    return wrap_page(page, "Page", variables, templates, user=user)
 
 
 def view(user, page: str, if_modified_since, if_none_match) -> web.Response:

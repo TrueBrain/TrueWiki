@@ -18,10 +18,6 @@ def view(user) -> web.Response:
         "language": "",
         "footer": "",
     }
-    variables = {
-        "display_name": user.display_name if user else "",
-        "user_settings_url": user.get_settings_url() if user else "",
-    }
 
-    body = wrap_page("License", "Page", variables, templates)
+    body = wrap_page("License", "Page", {}, templates, user=user)
     return web.Response(body=body, content_type="text/html")

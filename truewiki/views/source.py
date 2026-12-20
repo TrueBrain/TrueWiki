@@ -89,8 +89,6 @@ def create_body(
         "has_used_on_pages": "1" if used_on_pages else "",
         "has_errors": "1" if errors else "",
         "has_edit_conflict": has_edit_conflict if has_edit_conflict else "",
-        "display_name": html.escape(user.display_name) if user else "",
-        "user_settings_url": user.get_settings_url() if user else "",
         "is_preview": "1" if preview is not None else "",
         "has_page_error": "1" if page_error else "",
     }
@@ -99,7 +97,7 @@ def create_body(
     templates["footer"] = wiki_page.add_footer(wiki_page.page)
     templates["content"] += wiki_page.add_content(wiki_page.page)
 
-    return wrap_page(wiki_page.page, wrapper, variables, templates)
+    return wrap_page(wiki_page.page, wrapper, variables, templates, user=user)
 
 
 def view(user, page: str) -> web.Response:

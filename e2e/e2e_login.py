@@ -55,3 +55,20 @@ def test_login_after_login_with_location(page: Page, login):
     """Go to the login URL after being logged in with a location query string."""
     page.goto("http://localhost:8080/user/login?location=en/Main%20Page")
     page.wait_for_url("http://localhost:8080/en/Main%20Page")
+
+
+def test_login_special_characters_in_name(page: Page):
+    """HTML and wikitext in the name of the user should be shown as text."""
+    page.goto("http://localhost:8080/user/login")
+    with page.expect_navigation():
+        page.locator("text=Login as developer").click()
+
+    # The developer-login doesn't decode the form, so send the name as-is.
+    name = "<b id=injected>|}}{{content}}{{#if:1|yes|no}}"
+    code = page.locator("[name=code]").get_attribute("value")
+    page.request.post("http://localhost:8080/user/developer", data=f"username={name}&code={code}")
+
+    for url in ("en/Main%20Page", "en/Main%20Page.mediawiki", "edit/en/Main%20Page", "License"):
+        page.goto(f"http://localhost:8080/{url}")
+        expect(page.locator("[href^='/user/logout']")).to_have_text(f"Logout ({name})")
+        expect(page.locator("#injected")).to_have_count(0)
