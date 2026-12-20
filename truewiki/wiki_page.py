@@ -251,6 +251,8 @@ class WikiPage(Page):
     def template_is_valid(self, template: str) -> Optional[str]:
         if ":" in template:
             namespace, _, template = template.partition(":")
+            if namespace not in NAMESPACES:
+                return f'Namespace "{namespace}" is an unknown namespace.'
         else:
             namespace = None
 

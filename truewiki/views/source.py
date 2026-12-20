@@ -51,6 +51,9 @@ def create_body(
         if template.startswith("Page:"):
             template = template[len("Page:") :]
 
+        # Valid names never contain these, so this is only an extra safeguard.
+        # Don't use html.escape(), as that breaks links to names with an & or '.
+        template = template.replace("<", "&lt;").replace(">", "&gt;")
         templates_used.append(f"<li>[[{prefix}{template}]]</li>")
     errors = [f"<li>{html.escape(error)}</li>" for error in wiki_page.errors]
 
