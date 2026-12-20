@@ -53,7 +53,7 @@ class Storage(GitStorage):
 
     def _reload_done(self):
         # We are back to what is on the remote; there is nothing left to retry.
-        self._files_failed.clear()
+        self._commits_failed.clear()
         super().reload()
 
     def commit_done(self):

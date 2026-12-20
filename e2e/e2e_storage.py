@@ -198,6 +198,88 @@ def test_storage_failed_commit(page: Page, login, data_folder, server_log, reque
     assert [line for line in log if line] == [
         "test: new page: en/Storage Next",
         "Page/en/Storage Next.mediawiki",
-        "Librarian: retry: changes of earlier commits that failed",
+        "test: new page: en/Storage Failed",
         "Page/en/Storage Failed.mediawiki",
     ]
+
+
+def test_storage_failed_commit_with_next_waiting(page: Page, login, data_folder, request):
+    """If a commit fails, its changes don't end up in a commit that was already waiting."""
+    if request.config.getoption("--storage") == "local":
+        pytest.skip("The local storage has no commits")
+
+    _wait_for(lambda: not _git(data_folder, "status", "--porcelain"))
+
+    # A hook that runs after the files are added to the index, and fails the
+    # commit once we tell it to.
+    hook = f"{data_folder}/.git/hooks/pre-commit"
+    started = f"{data_folder}/.git/e2e-started"
+    release = f"{data_folder}/.git/e2e-release"
+    os.makedirs(os.path.dirname(hook), exist_ok=True)
+    with open(hook, "x") as fp:
+        fp.write("#!/bin/sh\ntouch .git/e2e-started\nwhile [ ! -e .git/e2e-release ]; do sleep 0.1; done\nexit 1\n")
+    os.chmod(hook, 0o700)
+    try:
+        _save(page, "en/Storage First", content="This commit fails")
+        _wait_for(lambda: os.path.exists(started))
+        _save(page, "en/Storage Second", content="This commit is waiting")
+    finally:
+        os.unlink(hook)
+        with open(release, "x"):
+            pass
+
+    _wait_for(lambda: "en/Storage Second" in _git(data_folder, "log", "-1", "--format=%s"))
+    _save(page, "en/Storage Third", content="This commit triggers the retry")
+    _wait_for(lambda: not _git(data_folder, "status", "--porcelain"))
+
+    log = _git(data_folder, "log", "-3", "--format=%an: %s", "--name-only").splitlines()
+    assert [line for line in log if line] == [
+        "test: new page: en/Storage Third",
+        "Page/en/Storage Third.mediawiki",
+        "test: new page: en/Storage First",
+        "Page/en/Storage First.mediawiki",
+        "test: new page: en/Storage Second",
+        "Page/en/Storage Second.mediawiki",
+    ]
+
+
+@pytest.mark.parametrize(
+    "name, author",
+    [("Ann <ann> \n\0 Smith", "Ann ann Smith"), ("<>", "unknown")],
+    ids=["some", "only"],
+)
+def test_storage_author_special_characters(page: Page, data_folder, request, name, author):
+    """Characters that git doesn't allow in the name of an author are removed."""
+    if request.config.getoption("--storage") == "local":
+        pytest.skip("The local storage has no commits")
+
+    page.goto(f"{BASE_URL}/user/login")
+    with page.expect_navigation():
+        page.locator("text=Login as developer").click()
+    # The developer-login doesn't decode the form, so send the name as-is.
+    code = page.locator("[name=code]").get_attribute("value")
+    page.request.post(f"{BASE_URL}/user/developer", data=f"username={name}&code={code}")
+
+    new_page = f"en/Storage Author {author}"
+    _save(page, new_page, content="Content")
+    _wait_for(lambda: not _git(data_folder, "status", "--porcelain"))
+    assert _git(data_folder, "log", "-1", "--format=%an: %s").strip() == f"{author}: new page: {new_page}"
+
+
+def test_storage_summary_invalid_unicode(page: Page, login, data_folder, request):
+    """A summary with a character that git cannot store doesn't make the commit fail."""
+    if request.config.getoption("--storage") == "local":
+        pytest.skip("The local storage has no commits")
+
+    # With this charset, the summary is a character that cannot be encoded.
+    summary = chr(92) + "ud800"
+    response = page.request.post(
+        f"{BASE_URL}/edit/en/Storage Summary",
+        headers={"Content-Type": "application/x-www-form-urlencoded; charset=unicode_escape"},
+        data=f"content=Content&summary={summary}&save=1&page=en/Storage Summary&edit-nonce=0",
+    )
+    assert response.ok
+    _wait_for(lambda: not _git(data_folder, "status", "--porcelain"))
+
+    log = _git(data_folder, "log", "-1", "--format=%an: %B").split()
+    assert " ".join(log) == "test: new page: en/Storage Summary User Summary: ?"

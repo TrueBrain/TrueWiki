@@ -4,9 +4,11 @@ import git
 import logging
 import multiprocessing
 import sys
+import unicodedata
 
 from concurrent import futures
 from openttd_helpers import click_helper
+from typing import List, NamedTuple, Tuple
 
 from . import local
 
@@ -18,6 +20,23 @@ GIT_EMAIL = None
 GIT_BUSY = asyncio.Lock()
 
 
+def clean_author(value):
+    """Remove what git cannot store in the name or email of an author."""
+    value = "".join(
+        " " if letter in "<>" or unicodedata.category(letter) in ("Cc", "Cs") else letter for letter in value or ""
+    )
+    return " ".join(value.split()) or "unknown"
+
+
+class Commit(NamedTuple):
+    sequence: int
+    git_author: Tuple[str, str]
+    message: str
+    files_added: List[str]
+    files_changed: List[str]
+    files_removed: List[str]
+
+
 class OutOfProcessStorage:
     def __init__(self, git_commiter, folder, ssh_command, ask_pass):
         self._git_commiter = git_commiter
@@ -26,7 +45,25 @@ class OutOfProcessStorage:
         self._ask_pass = ask_pass
         self._git = git.Repo(self._folder)
 
-    def commit(self, git_author, commit_message, files_added, files_changed, files_removed):
+    def commit(self, commits):
+        exception = None
+        for commit in commits:
+            try:
+                self._commit(*commit)
+            except Exception as e:
+                # Don't leave any files in the index, as the next commit,
+                # possibly of another user, would include them. This doesn't
+                # touch the files on disk.
+                self._git.git.reset()
+                exception = e
+
+        # If one fails, they are all tried again. That is fine for those that
+        # worked, as there is nothing left to commit for them.
+        if exception:
+            raise exception
+        return True
+
+    def _commit(self, sequence, git_author, commit_message, files_added, files_changed, files_removed):
         # We run this in a separate process, because GitPython is blocking.
         # And something like "git push" can take 4+ seconds. This would be
         # annoying for the end-user. But by delegating it to its own process,
@@ -46,7 +83,7 @@ class OutOfProcessStorage:
             # Files git doesn't know about yet never show up in the diff.
             tracked = {path for path, _ in self._git.index.entries}
             if tracked.issuperset(files_changed) and not self._git.index.diff(other=None, paths=files_changed):
-                return True
+                return
 
         # Update the index with the added/removed files.
         for filename in files_added + files_changed:
@@ -66,7 +103,7 @@ class OutOfProcessStorage:
         # An earlier commit can already contain these changes, if it happened
         # after the files were written.
         if not self._git.index.diff("HEAD"):
-            return True
+            return
 
         git_author = git.Actor(*git_author)
 
@@ -75,8 +112,6 @@ class OutOfProcessStorage:
             author=git_author,
             committer=git.Actor(*self._git_commiter),
         )
-
-        return True
 
 
 def check_for_exception(task):
@@ -102,8 +137,12 @@ class Storage(local.Storage):
         self._files_added = []
         self._files_changed = []
         self._files_removed = []
-        # Files of commits that failed; these are retried on the next commit.
-        self._files_failed = set()
+        self._commit_sequence = 0
+        # The last commit that changed a file. Only the latest version of a file
+        # is on disk, so no other commit should include it when it is retried.
+        self._file_owner = {}
+        # Commits that failed; these are retried on the next commit.
+        self._commits_failed = []
 
     def prepare(self):
         super().prepare()
@@ -189,39 +228,57 @@ class Storage(local.Storage):
         self._files_changed.clear()
         self._files_removed.clear()
 
-        if self._files_failed:
-            # Commit these on their own, as this user didn't change them.
-            retry = sorted(self._files_failed.difference(files_added, files_changed, files_removed))
-            self._files_failed.clear()
-            if retry:
-                self._commit(
-                    (GIT_USERNAME, GIT_EMAIL),
-                    "retry: changes of earlier commits that failed",
-                    [filename for filename in retry if self.file_exists(filename)],
-                    [],
-                    [filename for filename in retry if not self.file_exists(filename)],
+        self._commit_sequence += 1
+        for filename in files_added + files_changed + files_removed:
+            self._file_owner[filename] = self._commit_sequence
+
+        self._retry_failed_commits()
+        self._commit(
+            [
+                Commit(
+                    self._commit_sequence,
+                    tuple(clean_author(value) for value in user.get_git_author()),
+                    # Git cannot store lone surrogates.
+                    commit_message.encode(errors="replace").decode(),
+                    files_added,
+                    files_changed,
+                    files_removed,
                 )
+            ]
+        )
 
-        self._commit(user.get_git_author(), commit_message, files_added, files_changed, files_removed)
+    def _retry_failed_commits(self):
+        retries = []
+        for commit in sorted(self._commits_failed):
+            filenames = {*commit.files_added, *commit.files_changed, *commit.files_removed}
+            filenames = sorted(name for name in filenames if self._file_owner[name] == commit.sequence)
+            if filenames:
+                retries.append(
+                    commit._replace(
+                        files_added=[name for name in filenames if self.file_exists(name)],
+                        files_changed=[],
+                        files_removed=[name for name in filenames if not self.file_exists(name)],
+                    )
+                )
+        self._commits_failed.clear()
 
-    def _commit(self, git_author, commit_message, files_added, files_changed, files_removed):
+        if retries:
+            self._commit(retries)
+
+    def _commit(self, commits):
         self._run_out_of_process(
             self.commit_done,
             "commit",
-            git_author,
-            commit_message,
-            files_added,
-            files_changed,
-            files_removed,
-            error_callback=lambda: self.commit_failed(files_added + files_changed + files_removed),
+            commits,
+            error_callback=lambda: self.commit_failed(commits),
         )
 
     def commit_done(self):
         pass
 
-    def commit_failed(self, filenames):
+    def commit_failed(self, commits):
         # The changes are still on disk, so try again with the next commit.
-        self._files_failed.update(filenames)
+        self._commits_failed.extend(commits)
 
     def file_write(self, filename: str, content, mode="w") -> None:
         # Only commit what actually happened on disk; so if this raises, there
