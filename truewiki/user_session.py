@@ -117,6 +117,13 @@ def get_login_expire():
     return LOGIN_EXPIRE
 
 
+def local_redirect(page):
+    # Browsers read "//" as the start of another domain, so never start with
+    # more than one slash. Quoting is needed for the same reason: aiohttp
+    # removes tabs and newlines, so "/\t/" would otherwise become "//" again.
+    return "/" + urllib.parse.quote(page.lstrip("/"))
+
+
 @routes.post("/user/login")
 async def user_login(request):
     post_data = await request.post()
@@ -127,10 +134,8 @@ async def user_login(request):
     else:
         return web.HTTPNotFound()
 
-    redirect_uri = "/" + post_data.get("location", "")
-    # Don't allow a redirect URI that contains any protocol/domain change.
-    if "://" in redirect_uri or not redirect_uri.startswith("/"):
-        redirect_uri = "/"
+    # The login form already URL-encodes the location.
+    redirect_uri = local_redirect(urllib.parse.unquote(post_data.get("location", "")))
 
     user = create_user_with_method(method, redirect_uri)
     return user.get_authorize_page()
@@ -146,13 +151,7 @@ async def user_logout(request):
     if user:
         user.logout()
 
-    redirect_uri = "/" + request.query.get("location", "")
-    # Don't allow a redirect URI that contains any protocol/domain change.
-    if "://" in redirect_uri or not redirect_uri.startswith("/"):
-        redirect_uri = "/"
-
-    location = urllib.parse.quote(redirect_uri)
-    response = web.HTTPFound(location=location)
+    response = web.HTTPFound(location=local_redirect(request.query.get("location", "")))
     remove_session_cookie(response)
     return response
 

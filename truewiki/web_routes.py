@@ -24,6 +24,7 @@ from .views import (
 from .user_session import (
     SESSION_COOKIE_NAME,
     get_user_by_bearer,
+    local_redirect,
 )
 from .wiki_page import WikiPage
 
@@ -52,7 +53,7 @@ def _validate_page(page: str) -> None:
     #   /en/./ -> /en/
     #   /en/test/../ -> /en/
     if fullpath != page:
-        raise web.HTTPFound(f"/{fullpath}")
+        raise web.HTTPFound(local_redirect(fullpath))
 
 
 @routes.get("/")
@@ -74,9 +75,7 @@ async def user_login(request):
 
     user = get_user_by_bearer(request.cookies.get(SESSION_COOKIE_NAME))
     if user:
-        if not location:
-            location = ""
-        return web.HTTPFound(location=f"/{location}")
+        return web.HTTPFound(location=local_redirect(location or ""))
 
     body = login.view(user, location=location)
     return web.Response(body=body, content_type="text/html")
