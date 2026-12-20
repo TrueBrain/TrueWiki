@@ -97,3 +97,40 @@ def test_preview_cannot_cover_site(page: Page, login):
     page.locator("#pagename").click(trial=True)
     page.locator("text=Logout").click(trial=True)
     page.locator("#content-footer").click(trial=True)
+
+
+def test_preview_ifexist_outside_storage(page: Page, login, data_folder):
+    """#ifexist should never tell if something outside the storage exists."""
+    with open(f"{data_folder}/../outside.mediawiki", "w"):
+        pass
+
+    expected = {
+        "en/Main Page": "yes",
+        "Folder/Page/en/Main Page": "yes",
+        "en/Does Not Exist": "no",
+        # These all exist on disk, but outside the storage.
+        "../../outside": "no",
+        "en/../../../outside": "no",
+        "Template/../../outside": "no",
+        "Category/../../outside": "no",
+        "File/../../outside": "no",
+        "Folder/../static/Main Page": "no",
+        "Category/../../static/Main Page": "no",
+        "File/../../static/Main Page": "no",
+    }
+    response = page.request.post(
+        "http://localhost:8080/edit/en/Main%20Page",
+        form={
+            "content": "\n\n".join(f"Result: {{{{#ifexist:{title}|yes|no}}}}" for title in expected),
+            "summary": "",
+            "edit-nonce": "0",
+            "preview": "Preview",
+        },
+    )
+    assert response.status == 200
+
+    page.set_content(response.text())
+    results = page.locator("p:has-text('Result: ')").all_inner_texts()
+    assert dict(zip(expected, results, strict=True)) == {
+        title: f"Result: {result}" for title, result in expected.items()
+    }
