@@ -17,9 +17,7 @@ def view(user, location: str = None) -> str:
         "login_methods": "\n".join(login_methods),
     }
     variables = {
-        "display_name": user.display_name if user else "",
-        "user_settings_url": user.get_settings_url() if user else "",
         "location": html.escape(location.split("|")[0]) if location else "",
     }
 
-    return wrap_page("Login", "Login", variables, templates)
+    return wrap_page("Login", "Login", variables, templates, user=user)

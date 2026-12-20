@@ -35,9 +35,9 @@
                     <a href="{{{history_url}}}">View History</a>
                 </li>
                 }}
-                {{#if: {{{display_name|}}}|
+                {{#if: {{{is_logged_in|}}}|
                 <li>
-                    <a href="/user/logout?location={{urlencode:{{FULLPAGENAME}}}}">Logout ({{{display_name}}})</a>
+                    <a href="/user/logout?location={{urlencode:{{FULLPAGENAME}}}}">Logout ({{display_name}})</a>
                 </li>
                 |
                 <li>
