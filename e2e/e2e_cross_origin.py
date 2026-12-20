@@ -1,6 +1,6 @@
 import pytest
 
-from playwright.sync_api import Page
+from playwright.sync_api import Page, expect
 from urllib.parse import parse_qs, urlsplit
 
 URL = "http://localhost:8080"
@@ -65,6 +65,15 @@ def test_form_on_other_site(page: Page, login):
     with page.expect_response(f"{URL}/user/login") as response:
         page.locator("[type=submit]").click()
     assert response.value.status == 403
+
+
+def test_logout_from_other_site(page: Page, login):
+    """Check that another site can't log out a user."""
+    response = page.request.post(f"{URL}/user/logout", headers={"Origin": "https://evil.example"}, max_redirects=0)
+    assert response.status == 403
+
+    page.goto(f"{URL}/License")
+    expect(page.locator("text=Logout (test)")).to_be_visible()
 
 
 def test_session_cookie(page: Page):

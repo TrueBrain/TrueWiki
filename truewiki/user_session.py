@@ -173,7 +173,8 @@ def remove_session_cookie(response):
     set_cookie(response, SESSION_COOKIE_NAME, "", 0)
 
 
-@routes.get("/user/logout")
+# Never allow GET here: an image in a page would log out everyone who views it.
+@routes.post("/user/logout")
 async def user_logout(request):
     user = get_user_by_bearer(get_cookie(request, SESSION_COOKIE_NAME))
     if user:

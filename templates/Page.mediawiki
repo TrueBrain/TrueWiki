@@ -61,7 +61,9 @@
                 }}
                 {{#if: {{{is_logged_in|}}}|
                 <li>
-                    <a href="/user/logout?location={{urlencode:{{FULLPAGENAME}}}}">Logout ({{display_name}})</a>
+                    <form method="post" action="/user/logout?location={{urlencode:{{FULLPAGENAME}}}}">
+                        <button type="submit">Logout ({{display_name}})</button>
+                    </form>
                 </li>
                 |
                 <li>

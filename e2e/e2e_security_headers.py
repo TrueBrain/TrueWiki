@@ -21,7 +21,6 @@ def check_headers(response, status, csp):
         ("/", 302),
         ("/en//Test", 302),
         ("/search?query=test", 302),
-        ("/user/logout", 302),
         ("/favicon.ico", 404),
         ("/en/Does Not Exist", 404),
         ("/uploads/does-not-exist.png", 404),
@@ -30,6 +29,11 @@ def check_headers(response, status, csp):
 def test_security_headers(page: Page, path, status):
     """Check that every kind of response has the security headers."""
     check_headers(page.request.get(f"{BASE_URL}{path}", max_redirects=0), status, CSP_WITH_FORM_ACTION)
+
+
+def test_security_headers_logout(page: Page):
+    """Check that logging out has the security headers."""
+    check_headers(page.request.post(f"{BASE_URL}/user/logout", max_redirects=0), 302, CSP_WITH_FORM_ACTION)
 
 
 def test_security_headers_login(page: Page):
