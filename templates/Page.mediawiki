@@ -90,7 +90,9 @@
                     {{language}}
                 </ul>
             </div>
-            {{content}}
+            <div class="page-content" style="contain: paint">
+                {{content}}
+            </div>
             <div id="content-footer">
                 {{footer}}
             </div>
