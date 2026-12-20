@@ -66,7 +66,11 @@ class OutOfProcessStorage(GitOutOfProcessStorage):
             branch.checkout()
 
         for file_name in self._git.untracked_files:
-            os.unlink(f"{self._folder}/{file_name}")
+            try:
+                os.unlink(f"{self._folder}/{file_name}")
+            except FileNotFoundError:
+                # This was a temporary file of a page that is being saved.
+                pass
 
         # We might end up with empty folders, which the rest of the
         # application doesn't really like. So remove them. Keep repeating the
@@ -128,6 +132,8 @@ class Storage(GitStorage):
         self._run_out_of_process(self._reload_done, "fetch_latest", _github_branch)
 
     def _reload_done(self):
+        # We are back to what is on the remote; there is nothing left to retry.
+        self._files_failed.clear()
         super().reload()
 
     def commit_done(self):

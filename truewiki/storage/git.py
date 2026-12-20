@@ -43,7 +43,9 @@ class OutOfProcessStorage:
             # If there is no diff for any of these items, the user reverted back
             # to the original state. In this case, do not make a commit, as it
             # would be an empty commit.
-            if not self._git.index.diff(other=None, paths=files_changed):
+            # Files git doesn't know about yet never show up in the diff.
+            tracked = {path for path, _ in self._git.index.entries}
+            if tracked.issuperset(files_changed) and not self._git.index.diff(other=None, paths=files_changed):
                 return True
 
         # Update the index with the added/removed files.
@@ -60,6 +62,11 @@ class OutOfProcessStorage:
             except git.exc.GitCommandError:
                 # The file was already removed or never existed.
                 pass
+
+        # An earlier commit can already contain these changes, if it happened
+        # after the files were written.
+        if not self._git.index.diff("HEAD"):
+            return True
 
         git_author = git.Actor(*git_author)
 
@@ -95,6 +102,8 @@ class Storage(local.Storage):
         self._files_added = []
         self._files_changed = []
         self._files_removed = []
+        # Files of commits that failed; these are retried on the next commit.
+        self._files_failed = set()
 
     def prepare(self):
         super().prepare()
@@ -129,7 +138,7 @@ class Storage(local.Storage):
 
         return _git
 
-    async def _run_out_of_process_async(self, folder, ssh_command, ask_pass, callback, func, *args):
+    async def _run_out_of_process_async(self, folder, ssh_command, ask_pass, callback, error_callback, func, *args):
         await GIT_BUSY.acquire()
 
         try:
@@ -145,6 +154,13 @@ class Storage(local.Storage):
             with futures.ProcessPoolExecutor(max_workers=1, mp_context=mp_context) as executor:
                 task = loop.run_in_executor(executor, getattr(out_of_process, func), *args)
                 result = await task
+        except Exception:
+            if error_callback is None:
+                raise
+
+            log.exception("Exception in git command")
+            error_callback()
+            return
         finally:
             GIT_BUSY.release()
 
@@ -156,48 +172,72 @@ class Storage(local.Storage):
         if callback:
             callback()
 
-    def _run_out_of_process(self, callback, func, *args):
+    def _run_out_of_process(self, callback, func, *args, error_callback=None):
         loop = asyncio.get_event_loop()
         task = loop.create_task(
-            self._run_out_of_process_async(self._folder, self._ssh_command, self._ask_pass, callback, func, *args)
+            self._run_out_of_process_async(
+                self._folder, self._ssh_command, self._ask_pass, callback, error_callback, func, *args
+            )
         )
         task.add_done_callback(check_for_exception)
 
     def commit(self, user, commit_message):
-        args = (
-            user.get_git_author(),
-            commit_message,
-            self._files_added[:],
-            self._files_changed[:],
-            self._files_removed[:],
-        )
+        files_added = self._files_added[:]
+        files_changed = self._files_changed[:]
+        files_removed = self._files_removed[:]
         self._files_added.clear()
         self._files_changed.clear()
         self._files_removed.clear()
 
-        self._run_out_of_process(self.commit_done, "commit", *args)
+        if self._files_failed:
+            # Commit these on their own, as this user didn't change them.
+            retry = sorted(self._files_failed.difference(files_added, files_changed, files_removed))
+            self._files_failed.clear()
+            if retry:
+                self._commit(
+                    (GIT_USERNAME, GIT_EMAIL),
+                    "retry: changes of earlier commits that failed",
+                    [filename for filename in retry if self.file_exists(filename)],
+                    [],
+                    [filename for filename in retry if not self.file_exists(filename)],
+                )
+
+        self._commit(user.get_git_author(), commit_message, files_added, files_changed, files_removed)
+
+    def _commit(self, git_author, commit_message, files_added, files_changed, files_removed):
+        self._run_out_of_process(
+            self.commit_done,
+            "commit",
+            git_author,
+            commit_message,
+            files_added,
+            files_changed,
+            files_removed,
+            error_callback=lambda: self.commit_failed(files_added + files_changed + files_removed),
+        )
 
     def commit_done(self):
         pass
 
-    def file_write(self, filename: str, content, mode="w") -> None:
-        if self.file_exists(filename):
-            self._files_changed.append(filename)
-        else:
-            self._files_added.append(filename)
+    def commit_failed(self, filenames):
+        # The changes are still on disk, so try again with the next commit.
+        self._files_failed.update(filenames)
 
+    def file_write(self, filename: str, content, mode="w") -> None:
+        # Only commit what actually happened on disk; so if this raises, there
+        # is nothing to commit. The same is true for the functions below.
+        files = self._files_changed if self.file_exists(filename) else self._files_added
         super().file_write(filename, content, mode)
+        files.append(filename)
 
     def file_remove(self, filename: str) -> None:
+        super().file_remove(filename)
         self._files_removed.append(filename)
 
-        super().file_remove(filename)
-
     def file_rename(self, old_filename: str, new_filename: str) -> None:
+        super().file_rename(old_filename, new_filename)
         self._files_removed.append(old_filename)
         self._files_added.append(new_filename)
-
-        super().file_rename(old_filename, new_filename)
 
 
 @click_helper.extend

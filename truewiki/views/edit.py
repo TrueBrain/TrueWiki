@@ -77,25 +77,40 @@ def save(user, old_page: str, new_page: str, content: str, payload, summary: str
     if namespace_error:
         return error.view(user, old_page, namespace_error)
 
-    changed = []
-
-    if old_page != new_page:
-        commit_message = f"renamed: {old_page} -> {new_page}"
-
-        # Inform the namespace of the change in name.
-        wiki_page.edit_rename(old_page, new_page)
-
-        # Remove the old file.
-        singleton.STORAGE.file_remove(old_filename)
-        changed.append(old_filename[: -len(".mediawiki")])
-
     new_filename = wiki_page.page_ondisk_name(new_page)
     new_dirname = "/".join(new_filename.split("/")[:-1])
 
+    # Categories can exist without a file; in that case there is nothing to rename.
+    rename_file = old_page != new_page and singleton.STORAGE.file_exists(old_filename)
+
+    # If only the casing changes, the new name can still be another page.
+    if (
+        rename_file
+        and singleton.STORAGE.file_exists(new_filename)
+        and not singleton.STORAGE.file_is_same(old_filename, new_filename)
+    ):
+        return error.view(user, old_page, f'Page name "{new_page}" already exists.')
+
+    changed = []
+
     # Make sure the folder exists.
     singleton.STORAGE.dir_make(new_dirname)
-    # Write the new source.
-    singleton.STORAGE.file_write(new_filename, content)
+
+    if rename_file:
+        # Write the new source before renaming, so if either fails the page
+        # still exists under its old name.
+        singleton.STORAGE.file_write(old_filename, content)
+        singleton.STORAGE.file_rename(old_filename, new_filename)
+    else:
+        # Write the new source.
+        singleton.STORAGE.file_write(new_filename, content)
+
+    if old_page != new_page:
+        commit_message = f"renamed: {old_page} -> {new_page}"
+        changed.append(old_filename[: -len(".mediawiki")])
+
+        # Inform the namespace of the change in name.
+        wiki_page.edit_rename(old_page, new_page)
 
     # Inform the namespace of the edit.
     wiki_page.edit_callback(old_page, new_page, payload, execute=True)

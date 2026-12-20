@@ -232,11 +232,15 @@ async def _scan_folder(folder, notified=None):
 
         if node.endswith(".mediawiki"):
             page = node[len(singleton.STORAGE.folder) + 1 : -len(".mediawiki")]
-            pages_seen.add(page)
 
             hash = hashlib.sha256()
-            with open(node, "rb") as fp:
-                hash.update(fp.read())
+            try:
+                with open(node, "rb") as fp:
+                    hash.update(fp.read())
+            except FileNotFoundError:
+                # The page was renamed while we were scanning.
+                continue
+            pages_seen.add(page)
             digest = hash.hexdigest()
 
             # Use the hash of the file to see if this file is changed; if not,

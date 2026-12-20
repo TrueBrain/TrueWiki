@@ -108,13 +108,15 @@ async def _run_server(storage):
             ]
         )
 
-    python_proc = await asyncio.create_subprocess_exec(
-        command[0],
-        *command[1:],
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        preexec_fn=set_death_signal,
-    )
+    # Log to a file, so tests can check what is logged.
+    with open("stderr.log", "wb") as stderr:
+        python_proc = await asyncio.create_subprocess_exec(
+            command[0],
+            *command[1:],
+            stdout=asyncio.subprocess.PIPE,
+            stderr=stderr,
+            preexec_fn=set_death_signal,
+        )
     # Make sure we switch back to the project folder.
     os.chdir(cwd)
 
@@ -135,7 +137,8 @@ async def _run_server(storage):
     if python_proc.returncode is not None or python_proc.stdout.at_eof():
         print("Logs from TrueWiki server:")
         print((b"\n".join(lines) + await python_proc.stdout.read()).decode())
-        print((b"\n".join(lines) + await python_proc.stderr.read()).decode())
+        with open(f"{folder}/stderr.log") as stderr:
+            print(stderr.read())
         raise Exception("Failed to start TrueWiki server")
 
     return None
@@ -166,6 +169,16 @@ def pytest_addoption(parser):
 def timeout(page: Page):
     page.set_default_timeout(1000)
     page.set_default_navigation_timeout(1000)
+
+
+@pytest.fixture
+def data_folder():
+    return f"{temp_folder.name}/data"
+
+
+@pytest.fixture
+def server_log():
+    return f"{temp_folder.name}/stderr.log"
 
 
 @pytest.fixture
