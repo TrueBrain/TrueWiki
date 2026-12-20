@@ -1,5 +1,3 @@
-import glob
-import os
 import unicodedata
 
 from . import singleton
@@ -23,16 +21,16 @@ def _escape(text: str) -> str:
     )
 
 
-def validate_folder(folder, ignore_index, errors):
-    for item in sorted(glob.glob(f"{folder}/*")):
-        if os.path.isdir(item):
-            validate_folder(item, ignore_index, errors)
+def validate_folder(folder, errors):
+    for item in sorted(singleton.STORAGE.dir_listing(folder)):
+        if singleton.STORAGE.dir_exists(item):
+            validate_folder(item, errors)
             continue
 
         if not item.endswith(".mediawiki"):
             continue
 
-        item = item[ignore_index : -len(".mediawiki")]
+        item = item[: -len(".mediawiki")]
         if item.startswith("Page/"):
             item = item[len("Page/") :]
 
@@ -56,4 +54,4 @@ def validate_folder(folder, ignore_index, errors):
 
 
 def all(errors):
-    validate_folder(singleton.STORAGE.folder, len(singleton.STORAGE.folder) + 1, errors)
+    validate_folder("", errors)

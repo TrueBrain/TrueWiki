@@ -1,6 +1,5 @@
 import asyncio
 import click
-import glob
 import hashlib
 import json
 import logging
@@ -164,7 +163,7 @@ def _forget_page(page):
 
 def _analyze_page(page):
     # This file is removed since our last scan; forget about it.
-    if not os.path.exists(f"{singleton.STORAGE.folder}/{page}.mediawiki"):
+    if not singleton.STORAGE.file_exists(f"{page}.mediawiki"):
         # If the file is gone, remove it from our index completely.
         if page in PAGES:
             _forget_page(page)
@@ -172,8 +171,7 @@ def _analyze_page(page):
         return
 
     # Analyze the file.
-    with open(f"{singleton.STORAGE.folder}/{page}.mediawiki", "r") as fp:
-        body = fp.read()
+    body = singleton.STORAGE.file_read(f"{page}.mediawiki")
 
     if page.startswith("Page/"):
         page_name = page[len("Page/") :]
@@ -245,20 +243,17 @@ async def _scan_folder(folder, notified=None):
     if notified is None:
         notified = set()
 
-    for node in glob.glob(f"{singleton.STORAGE.folder}/{folder}/*"):
-        node = node.replace(os.sep, "/")
-        if os.path.isdir(node):
-            folder = node[len(singleton.STORAGE.folder) + 1 :]
-            pages_seen.update(await _scan_folder(folder, notified))
+    for node in singleton.STORAGE.dir_listing(folder):
+        if singleton.STORAGE.dir_exists(node):
+            pages_seen.update(await _scan_folder(node, notified))
             continue
 
         if node.endswith(".mediawiki"):
-            page = node[len(singleton.STORAGE.folder) + 1 : -len(".mediawiki")]
+            page = node[: -len(".mediawiki")]
 
             hash = hashlib.sha256()
             try:
-                with open(node, "rb") as fp:
-                    hash.update(fp.read())
+                hash.update(singleton.STORAGE.file_read(node, "rb"))
             except FileNotFoundError:
                 # The page was renamed while we were scanning.
                 continue
@@ -456,9 +451,8 @@ class MetadataQueue:
         # Scan all folders with mediawiki files.
         for subfolder in ("Page", "Template", "Category", "File"):
             # Index all languages (the superset of all folders).
-            for node in glob.glob(f"{singleton.STORAGE.folder}/{subfolder}/*"):
-                node = node.replace(os.sep, "/")
-                if os.path.isdir(node):
+            for node in singleton.STORAGE.dir_listing(subfolder):
+                if singleton.STORAGE.dir_exists(node):
                     language = node.split("/")[-1]
                     LANGUAGES.add(language)
             pages_seen.update(await _scan_folder(f"{subfolder}", notified))

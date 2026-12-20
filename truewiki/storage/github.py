@@ -4,6 +4,7 @@ import git
 import logging
 import tempfile
 import os
+import stat
 import urllib
 
 from openttd_helpers import click_helper
@@ -38,10 +39,26 @@ class OutOfProcessStorage(GitOutOfProcessStorage):
 
         return removed
 
+    def _replace_symlinks(self):
+        """Replace symlinks from before "core.symlinks" was disabled; a checkout doesn't do so if they are unchanged."""
+        symlinks = [
+            path
+            for (path, _), entry in self._git.index.entries.items()
+            if stat.S_ISLNK(entry.mode) and os.path.islink(f"{self._folder}/{path}")
+        ]
+        for path in symlinks:
+            os.unlink(f"{self._folder}/{path}")
+            self._git.git.checkout_index("--force", "--", path)
+
     def fetch_latest(self, branch):
         log.info(f"Updating storage to latest version from {self.name}")
 
         origin = self._git.remotes.origin
+
+        # Symlinks in the repository can point to any file on this server. This
+        # makes git create a normal file instead, with the target as content.
+        with self._git.config_writer() as config:
+            config.set_value("core", "symlinks", "false")
 
         git_env = {}
         if self._ssh_command:
@@ -64,6 +81,8 @@ class OutOfProcessStorage(GitOutOfProcessStorage):
         else:
             branch = self._git.create_head(branch)
             branch.checkout()
+
+        self._replace_symlinks()
 
         for file_name in self._git.untracked_files:
             try:

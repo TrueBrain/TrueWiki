@@ -285,6 +285,9 @@ It should contain the following folders (TrueWiki will create required folders i
 - `Page` - For the files in the default namespace; should contain `.mediawiki` files.
 - `Template` - For the files in the Template namespace; should contain `.mediawiki` files.
 
+Symlinks that point outside the `data` folder are not followed.
+With GitHub or GitLab as storage, no symlink is followed: they are checked out as normal files.
+
 #### Starting a local server
 
 You can start the HTTP server by running:

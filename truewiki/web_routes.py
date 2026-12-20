@@ -79,10 +79,11 @@ async def root(request):
 
 @routes.get("/favicon.ico")
 async def index(request):
-    if not config.FAVICON:
+    # The configuration is part of the storage, so don't trust the path in it.
+    if not config.FAVICON or not singleton.STORAGE.file_exists(config.FAVICON):
         raise web.HTTPNotFound()
 
-    return web.FileResponse(f"{singleton.STORAGE.folder}{config.FAVICON}")
+    return web.FileResponse(singleton.STORAGE.get_path(config.FAVICON))
 
 
 @routes.get("/user/login")
