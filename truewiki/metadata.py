@@ -8,7 +8,10 @@ import os
 import sys
 import time
 
-from collections import defaultdict
+from collections import (
+    defaultdict,
+    deque,
+)
 from openttd_helpers import click_helper
 
 from . import (
@@ -46,6 +49,8 @@ PAGES_LC = {}
 TEMPLATES = defaultdict(list)
 TRANSLATIONS = defaultdict(list)
 LAST_TIME_RENDERED = {}
+# Pages that could not be indexed; they are tried again if one of them is fixed.
+FAILED = set()
 
 RELOAD_BUSY = asyncio.Event()
 RELOAD_BUSY.set()
@@ -158,14 +163,11 @@ def _forget_page(page):
 
 
 def _analyze_page(page):
-    # Remove the page first from our existing index.
-    if page in PAGES:
-        _forget_page(page)
-
     # This file is removed since our last scan; forget about it.
     if not os.path.exists(f"{singleton.STORAGE.folder}/{page}.mediawiki"):
         # If the file is gone, remove it from our index completely.
         if page in PAGES:
+            _forget_page(page)
             del PAGES[page]
         return
 
@@ -180,6 +182,11 @@ def _analyze_page(page):
     wiki_page = WikiPage(page_name)
     wtp = wiki_page.prepare(body)
 
+    # Remove the page from our existing index. Only do this now, so we keep
+    # what we know about the page if any of the above fails.
+    if page in PAGES:
+        _forget_page(page)
+
     # Ensure the page now exists in our list of pages.
     PAGES[page]
 
@@ -189,34 +196,47 @@ def _analyze_page(page):
 
 
 async def _page_changed(page, notified=None):
-    page = sys.intern(page)
-
-    # Allow other tasks to do something now. This fraction is sufficient
-    # to still return pages (while indexing), although with an increased
-    # latency.
-    await asyncio.sleep(0)
-
     if notified is None:
         notified = set()
 
-    if page in notified:
-        return
+    # Use a queue instead of recursion, as a chain of templates can be longer
+    # than Python's recursion limit.
+    queue = deque([page])
+    while queue:
+        page = sys.intern(queue.popleft())
 
-    # As we are invalidating this page, also reset when we last rendered it.
-    # This means that on a next request for this page, browsers will be
-    # given a new version too.
-    _delete_cached_page(page)
+        # Allow other tasks to do something now. This fraction is sufficient
+        # to still return pages (while indexing), although with an increased
+        # latency.
+        await asyncio.sleep(0)
 
-    # Capture the current templates ued. After analysis, this might have
-    # changed, but those are still pages that need to be analyzed again.
-    dependencies = TEMPLATES[page].copy()
+        if page in notified:
+            continue
+        notified.add(page)
 
-    notified.add(page)
-    _analyze_page(page)
+        # As we are invalidating this page, also reset when we last rendered it.
+        # This means that on a next request for this page, browsers will be
+        # given a new version too.
+        _delete_cached_page(page)
 
-    # Notify all dependencies of a page change.
-    for dependency in TEMPLATES[page] + dependencies:
-        await _page_changed(dependency, notified)
+        # Capture the current templates used. After analysis, this might have
+        # changed, but those are still pages that need to be analyzed again.
+        dependencies = TEMPLATES[page].copy()
+
+        try:
+            _analyze_page(page)
+            FAILED.discard(page)
+        except Exception:
+            # One bad page should not prevent all others from being indexed.
+            # Log it only once per (re)load, as it can be tried again many times.
+            if page not in FAILED:
+                log.exception("Failed to index page '%s'; skipping it", page)
+            FAILED.add(page)
+            # Without a digest, the next (re)load tries it again too.
+            PAGES[page]["digest"] = ""
+
+        # Notify all dependencies of a page change.
+        queue.extend(TEMPLATES[page] + dependencies)
 
 
 async def _scan_folder(folder, notified=None):
@@ -249,11 +269,13 @@ async def _scan_folder(folder, notified=None):
             # we can safely skip analyzing it again. If any template used in
             # this page is changed, that template will trigger the correct
             # chain of updates.
-            if PAGES[page]["digest"] == digest:
+            if page in PAGES and PAGES[page]["digest"] == digest:
                 continue
-            PAGES[page]["digest"] = digest
 
             await _page_changed(page, notified)
+
+            if page in PAGES and page not in FAILED:
+                PAGES[page]["digest"] = digest
 
     return pages_seen
 
@@ -275,9 +297,17 @@ def load_metadata():
     task.add_done_callback(check_for_exception)
 
 
+def log_exception(task):
+    exception = task.exception()
+    if exception:
+        # The edit itself is already stored, so there is no need to terminate.
+        log.error("Exception while updating the index after an edit", exc_info=exception)
+
+
 def page_changed(pages):
     loop = asyncio.get_event_loop()
-    loop.create_task(metadata_queue("page_changed", pages))
+    task = loop.create_task(metadata_queue("page_changed", pages))
+    task.add_done_callback(log_exception)
 
 
 async def metadata_queue(func, pages):
@@ -354,8 +384,17 @@ class MetadataQueue:
         sitemap.invalidate_cache()
 
     async def page_changed(self):
+        failed = FAILED.copy()
+        notified = set()
         for page in self.pages:
-            await _page_changed(page)
+            await _page_changed(page, notified)
+
+        # If this fixed a page, that can also fix the pages that use it. We
+        # might not know which those are, so try all that are left again.
+        if failed - FAILED:
+            for page in FAILED.copy():
+                await _page_changed(page, notified)
+
         self._post()
 
     def _load_metadata_from_cache(self):
@@ -388,6 +427,7 @@ class MetadataQueue:
         TEMPLATES.clear()
         TRANSLATIONS.clear()
         LAST_TIME_RENDERED.clear()
+        FAILED.clear()
 
         if os.path.exists(CACHE_FILENAME):
             self._load_metadata_from_cache()
@@ -411,11 +451,14 @@ class MetadataQueue:
 
         # If we come from cache, validate that no file got removed; we should
         # forget about those.
-        pages_known = set(page for page in PAGES if PAGES[page]["digest"])
+        pages_known = set(PAGES)
         for page in pages_seen:
             if page in pages_known:
                 pages_known.remove(page)
         for page in pages_known:
+            # An edit can have added this page while we were scanning.
+            if os.path.exists(f"{singleton.STORAGE.folder}/{page}.mediawiki"):
+                continue
             _forget_page(page)
             del PAGES[page]
 
