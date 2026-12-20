@@ -11,6 +11,7 @@ from ..user_session import (
     handover_to_bearer,
     get_login_expire,
     get_session_expire,
+    set_cookie,
 )
 
 
@@ -61,7 +62,7 @@ class User:
         self.login_expire = None
 
         response = web.HTTPFound(location=f"{self.redirect_uri}")
-        response.set_cookie(SESSION_COOKIE_NAME, self.bearer_token, max_age=get_session_expire(), httponly=True)
+        set_cookie(response, SESSION_COOKIE_NAME, self.bearer_token, get_session_expire())
         return response
 
     def get_git_author(self) -> Tuple[str, str]:

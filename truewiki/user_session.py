@@ -6,6 +6,8 @@ import urllib
 from aiohttp import web
 from openttd_helpers import click_helper
 
+from . import singleton
+
 _sessions_by_bearer = {}
 _sessions_by_code = {}
 
@@ -67,6 +69,17 @@ def delete_user(user):
         del _sessions_by_code[user.code]
 
 
+def set_cookie(response, name, value, max_age):
+    response.set_cookie(
+        name,
+        value,
+        max_age=max_age,
+        httponly=True,
+        samesite="Lax",
+        secure=(singleton.FRONTEND_URL or "").startswith("https://"),
+    )
+
+
 def get_user_methods():
     return _methods.keys()
 
@@ -124,7 +137,7 @@ async def user_login(request):
 
 
 def remove_session_cookie(response):
-    response.set_cookie(SESSION_COOKIE_NAME, "", max_age=0, httponly=True)
+    set_cookie(response, SESSION_COOKIE_NAME, "", 0)
 
 
 @routes.get("/user/logout")

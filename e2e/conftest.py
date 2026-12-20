@@ -61,6 +61,13 @@ async def _run_server(storage):
             storage,
             "--user",
             "developer",
+            # Only used to start a login and to cancel it; GitHub is never contacted.
+            "--user",
+            "github",
+            "--user-github-client-id",
+            "e2e",
+            "--user-github-client-secret",
+            "e2e",
             "--frontend-url",
             "http://localhost:8080/",
             "--cache-page-folder",

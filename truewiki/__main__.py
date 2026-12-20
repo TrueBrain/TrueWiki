@@ -97,6 +97,34 @@ async def remove_cookie_middleware(request, handler):
     return response
 
 
+def is_cross_origin(request):
+    """Whether a request that can change something was sent by another site."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return False
+
+    origin = request.headers.get("Origin")
+    if origin and origin == singleton.FRONTEND_URL:
+        return False
+
+    fetch_site = request.headers.get("Sec-Fetch-Site")
+    if fetch_site:
+        return fetch_site not in ("same-origin", "none")
+
+    # Neither header: not a browser (for example, a webhook calling /reload).
+    if not origin:
+        return False
+
+    # Behind a proxy we don't know the scheme the browser used, so accept both.
+    return origin not in (f"http://{request.host}", f"https://{request.host}")
+
+
+@web.middleware
+async def cross_origin_middleware(request, handler):
+    if is_cross_origin(request):
+        raise web.HTTPForbidden(text="Cross-origin request refused.")
+    return await handler(request)
+
+
 @web.middleware
 async def remote_ip_header_middleware(request, handler):
     if REMOTE_IP_HEADER in request.headers:
@@ -133,7 +161,8 @@ async def wait_for_storage():
 )
 @click.option(
     "--frontend-url",
-    help="URL of the frontend, used for creating absolute links in the sitemap.xml",
+    help="URL of the frontend, used for absolute links in the sitemap.xml, to recognize requests from the wiki itself, "
+    "and to only send cookies over HTTPS if it starts with https://",
 )
 @click.option(
     "--remote-ip-header",
@@ -186,7 +215,9 @@ def main(bind, port, storage, frontend_url, cache_time, remote_ip_header, valida
             print(json.dumps(errors, indent=4))
         return
 
-    webapp = web.Application(client_max_size=config.MAX_UPLOAD_SIZE, middlewares=[remove_cookie_middleware])
+    webapp = web.Application(
+        client_max_size=config.MAX_UPLOAD_SIZE, middlewares=[cross_origin_middleware, remove_cookie_middleware]
+    )
     webapp.on_response_prepare.append(cache_on_prepare)
     if remote_ip_header:
         global REMOTE_IP_HEADER
