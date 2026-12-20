@@ -8,11 +8,20 @@ on:
     branches:
     - main
 
+# Every job asks for only what it needs.
+permissions: {}
+
 jobs:
   preview:
+    permissions:
+      contents: read
+      issues: write
+      packages: write
+      pull-requests: write
+
     if: ${{ (github.event.action == 'labeled' && github.event.label.name == 'preview') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'preview')) }}
     name: Preview
-    uses: OpenTTD/actions/.github/workflows/rw-entry-preview-docker-nomad.yml@v8
+    uses: OpenTTD/actions/.github/workflows/rw-entry-preview-docker-nomad.yml@b5f0c8aeee77c3191f6ed68a359edef7386b58ac # v8.0.3
     secrets:
       NOMAD_SERVICE_PREVIEW_KEY: ${{ secrets.NOMAD_SERVICE_PREVIEW_KEY }}
     with:

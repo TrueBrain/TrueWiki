@@ -8,10 +8,19 @@ on:
     branches:
     - main
 
+# Every job asks for only what it needs.
+permissions: {}
+
 jobs:
   testing:
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      security-events: write
+
     name: Testing
-    uses: OpenTTD/actions/.github/workflows/rw-entry-testing-docker-py.yml@v8
+    uses: OpenTTD/actions/.github/workflows/rw-entry-testing-docker-py.yml@b5f0c8aeee77c3191f6ed68a359edef7386b58ac # v8.0.3
     with:
       python-path: truewiki e2e
       python-version: 3.11
