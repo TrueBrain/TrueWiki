@@ -107,6 +107,17 @@ def _check_new_name(page: str) -> Optional[str]:
     return None
 
 
+def escape_name(name: str) -> str:
+    """
+    Escape a name that comes from disk or from the index, to use it in a wikilink.
+
+    Names on disk can contain characters that are not allowed in the name of a
+    page. A wikilink to such a name is not replaced, but left as it is.
+    """
+    # Don't use html.escape(), as that breaks links to names with an & or '.
+    return name.replace("<", "&lt;").replace(">", "&gt;")
+
+
 class WikiPage(Page):
     def __init__(self, page: str) -> None:
         super().__init__(page)

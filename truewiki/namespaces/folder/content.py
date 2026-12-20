@@ -6,7 +6,10 @@ from ... import (
     metadata,
     singleton,
 )
-from ...wiki_page import WikiPage
+from ...wiki_page import (
+    WikiPage,
+    escape_name,
+)
 from ...wrapper import wrap_page
 
 
@@ -18,6 +21,7 @@ def add_language_content(folder, namespace=None):
 
     items = []
     for language in metadata.LANGUAGES:
+        language = escape_name(language)
         if namespace == "Folder":
             items.append(f"<li>[[:{namespace}:{folder}/{language}]]</li>")
         else:
@@ -55,17 +59,17 @@ def add_content(page, namespace="Folder", namespace_for_folder=False, folder_lab
     for item in sorted(singleton.STORAGE.dir_listing(folder)):
         if singleton.STORAGE.dir_exists(item):
             if namespace != "Folder" and (len(item.split("/")) == 2 or namespace_for_folder):
-                item = item[len(f"{namespace}/") :]
+                item = escape_name(item[len(f"{namespace}/") :])
                 items["folders"].append(f"<li>[[:{namespace}:{item}/Main Page]]</li>")
                 continue
 
-            items["folders"].append(f"<li>[[:Folder:{item}]]</li>")
+            items["folders"].append(f"<li>[[:Folder:{escape_name(item)}]]</li>")
             continue
 
         if item.endswith(".mediawiki"):
             if namespace != "Folder":
                 item = item[len(f"{namespace}/") :]
-            item = item[: -len(".mediawiki")]
+            item = escape_name(item[: -len(".mediawiki")])
 
             if namespace == "Folder":
                 # Special case; in the repository it is called

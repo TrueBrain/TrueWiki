@@ -1,3 +1,4 @@
+import html
 import urllib
 import wikitextparser
 
@@ -7,6 +8,7 @@ from .. import metadata
 from ..wiki_page import (
     NAMESPACE_MAPPING,
     WikiPage,
+    escape_name,
 )
 
 
@@ -29,11 +31,11 @@ def create(instance: WikiPage, page: str):
         wtp = wikitextparser.parse(body)
         for template in reversed(wtp.templates):
             if template.name == "language":
-                template.string = language
+                template.string = html.escape(language)
             elif template.name == "safe_url":
                 template.string = urllib.parse.quote(url)
             elif template.name == "url":
-                template.string = url
+                template.string = escape_name(url)
 
         wikilink.replace(WikiPage(page), wtp)
         language_content += wtp.string.strip()

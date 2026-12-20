@@ -6,6 +6,7 @@ from ... import singleton
 from ...wiki_page import (
     NAMESPACE_MAPPING,
     WikiPage,
+    escape_name,
 )
 from ...wrapper import wrap_page
 
@@ -40,7 +41,7 @@ def add_content(page):
     if filename:
         for dependency in wiki_page.get_used_on_pages():
             namespace = NAMESPACE_MAPPING[dependency.split("/")[0] + "/"]
-            dependency = "/".join(dependency.split("/")[1:])
+            dependency = escape_name("/".join(dependency.split("/")[1:]))
             used_on_pages.append(f"<li>[[{namespace}{dependency}]]</li>")
 
     wtp = wikitextparser.parse("\n".join(used_on_pages))
