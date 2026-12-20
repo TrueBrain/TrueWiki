@@ -1,3 +1,4 @@
+import json
 import os
 import pytest
 import time
@@ -154,3 +155,33 @@ def test_index_one_at_a_time(page: Page, index, server_log):
     with open(server_log) as fp:
         lines = [line for line in fp.read()[skip:].splitlines() if "Loading metadata" in line]
     assert ["done" in line for line in lines] == [False, True] * 4
+
+
+def test_index_forget_unused(page: Page, index, data_folder):
+    """Check that the index forgets about everything that is no longer used by any page."""
+    write, reload = index
+
+    def get_index():
+        with open(f"{data_folder}/../.cache_metadata.json") as fp:
+            return json.load(fp)
+
+    # What to put on a page, and what that adds to the index.
+    targets = {
+        "categories": (b"[[Category:en/Unused]]", "en/Unused"),
+        "files": (b"[[File:en/Unused.png]]", "en/Unused.png"),
+        "links": (b"[[en/Unused]]", ":Page:en/Unused"),
+        "templates": (b"{{en/Unused}}", "Template/en/Unused"),
+        "translations": (b"[[Translation:en/Unused]]", "en/Unused"),
+    }
+
+    write("Page/en/IndexUnused", b"\n".join(content for content, _ in targets.values()))
+    reload()
+    for name, (_, target) in targets.items():
+        assert get_index()[name][target] == ["Page/en/IndexUnused"]
+    assert page.request.get(f"{URL}/Category/en/Unused").status == 200
+
+    write("Page/en/IndexUnused", b"nothing")
+    reload()
+    for name in targets:
+        assert [target for target, pages in get_index()[name].items() if not pages] == []
+    assert page.request.get(f"{URL}/Category/en/Unused").status == 404

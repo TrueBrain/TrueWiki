@@ -363,6 +363,12 @@ class MetadataQueue:
         self.pages = pages
 
     def _post(self):
+        # Forget about everything that is no longer used by any page.
+        # Otherwise every target ever used stays in memory.
+        for mapping in (CATEGORIES, FILES, LINKS, TEMPLATES, TRANSLATIONS):
+            for target in [target for target, pages in mapping.items() if not pages]:
+                del mapping[target]
+
         # Sort everything so we don't have to on render time.
         for category in CATEGORIES:
             CATEGORIES[category] = sorted(set(CATEGORIES[category]), key=lambda x: list(reversed(x.split("/"))))
