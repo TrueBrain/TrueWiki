@@ -71,3 +71,47 @@ def test_source_page_invalid(page: Page):
     page.goto("http://localhost:8080/Main%20Page.mediawiki")
 
     expect(page.locator('text=Page name "Main Page" is missing either a language or a namespace.')).to_be_visible()
+
+
+def test_source_page_html_in_name(page: Page):
+    """HTML in the name of a page should be shown as text."""
+    page.goto("http://localhost:8080/en/<form id=injected>.mediawiki")
+
+    expect(page.locator('text=Page name "en/<form id=injected>" contains "<", which is not allowed.')).to_be_visible()
+    expect(page.locator("#injected")).to_have_count(0)
+
+
+def test_page_html_in_language(page: Page):
+    """HTML in the language of a page should not end up in the search form."""
+    page.goto('http://localhost:8080/"><form id=injected>/Page')
+
+    expect(
+        page.locator('text=Page name ""><form id=injected>/Page" contains "<", which is not allowed.')
+    ).to_be_visible()
+    expect(page.locator("#injected")).to_have_count(0)
+    expect(page.locator("[name=language]")).to_have_count(0)
+
+
+def test_page_html_in_namespace_language(page: Page):
+    """HTML in the language of a namespaced page should not end up in the breadcrumbs."""
+    for namespace in ("Category", "File", "Folder/Page", "Template"):
+        page.goto(f'http://localhost:8080/{namespace}/"><form id=injected>/Page')
+
+        expect(page.locator('text=contains "<", which is not allowed.')).to_be_visible()
+        expect(page.locator("#injected")).to_have_count(0)
+
+
+def test_page_wikilink_in_name(page: Page):
+    """A wikilink in the name of a page should be shown as text."""
+    page.goto("http://localhost:8080/en/[[en/Main Page2]]")
+
+    expect(page.locator('text=Page name "en/[[en/Main Page2]]" contains "[", which is not allowed.')).to_be_visible()
+
+
+def test_page_wrong_casing_link(page: Page):
+    """The suggestion for a page with different casing should be a link."""
+    page.goto("http://localhost:8080/en/main%20page2")
+
+    with page.expect_navigation():
+        page.locator("main >> a:has-text('Main Page2')").click()
+    page.wait_for_url("http://localhost:8080/en/Main%20Page2")

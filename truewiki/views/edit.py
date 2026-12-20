@@ -121,7 +121,8 @@ def view(user, page: str) -> web.Response:
         return error.view(
             user,
             page,
-            f'Page name "{page}" conflicts with "{correct_page}". Did you mean to edit [[{correct_page}]]?',
+            f'Page name "{page}" conflicts with "{correct_page}". Did you mean to edit',
+            suggestion=correct_page,
         )
 
     body = source.create_body(wiki_page, user, "Edit", new_page=page)

@@ -21,7 +21,7 @@ def create(page):
             language_index = 2
 
         if len(spage) > language_index and spage[language_index] != "Main Page":
-            language = spage[language_index]
+            language = urllib.parse.quote(spage[language_index])
             breadcrumbs.append(f'<li class="crumb"><a href="/{language}/">{config.PROJECT_NAME}\'s Wiki</a></li>')
         else:
             breadcrumbs.append(f'<li class="crumb"><a href="/">{config.PROJECT_NAME}\'s Wiki</a></li>')

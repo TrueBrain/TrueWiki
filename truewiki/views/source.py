@@ -79,7 +79,9 @@ def create_body(
         "breadcrumbs": breadcrumb.create(wiki_page.page),
         "namespace_edit": wiki_page.add_edit_content() if new_page else "",
         "page_picker": page_picker.render(new_page, wiki_page.page.startswith("File/")) if new_page else "",
-        "summary_text": summary if summary else "",
+        "summary_text": html.escape(summary) if summary else "",
+        "new_page": html.escape(new_page) if new_page else "",
+        "page_error": html.escape(page_error) if page_error else "",
         "edit_nonce": singleton.STORAGE.get_file_nonce(ondisk_name),
     }
     variables = {
@@ -90,8 +92,7 @@ def create_body(
         "display_name": html.escape(user.display_name) if user else "",
         "user_settings_url": user.get_settings_url() if user else "",
         "is_preview": "1" if preview is not None else "",
-        "new_page": html.escape(new_page) if new_page else "",
-        "page_error": page_error if page_error else "",
+        "has_page_error": "1" if page_error else "",
     }
 
     templates["language"] = wiki_page.add_language(wiki_page.page)
@@ -113,7 +114,8 @@ def view(user, page: str) -> web.Response:
         return error.view(
             user,
             page,
-            f'"{page}" does not exist; did you mean [[{correct_page}]]?',
+            f'"{page}" does not exist; did you mean',
+            suggestion=correct_page,
         )
 
     body = create_body(wiki_page, user, "Source")
