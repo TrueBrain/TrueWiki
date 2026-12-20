@@ -6,10 +6,7 @@ from . import (
     error,
     source,
 )
-from .. import (
-    metadata,
-    singleton,
-)
+from .. import singleton
 from ..metadata import page_changed
 from ..wiki_page import WikiPage
 
@@ -64,10 +61,10 @@ def save(user, old_page: str, new_page: str, content: str, payload, summary: str
                 f'Page name "{new_page}" conflicts with "{correct_page}", which already exists.',
             )
 
-        # Validate that if the page exists, we are not renaming it while there are
-        # other pages depending on us
-        if wiki_page.page_exists(old_page) and metadata.TEMPLATES.get(old_filename[: -len(".mediawiki")]):
-            return error.view(user, old_page, "Cannot rename page as other pages depend on it.")
+    # The form doesn't allow renaming a page that is used by other pages; make
+    # sure a request that doesn't come from the form cannot do so either.
+    if old_page != new_page and wiki_page.get_used_on_pages():
+        return error.view(user, old_page, "Cannot rename page as other pages depend on it.")
 
     # Check with the namespace callback if there is an error.
     namespace_error = wiki_page.edit_callback(old_page, new_page, payload)
