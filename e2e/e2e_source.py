@@ -101,6 +101,44 @@ def test_page_html_in_namespace_language(page: Page):
         expect(page.locator("#injected")).to_have_count(0)
 
 
+def test_source_html_in_template_namespace(page: Page, login):
+    """HTML in the namespace of a template should not end up in the list of templates."""
+    page.goto("http://localhost:8080/edit/en/TemplateNamespace")
+
+    page.locator("[name=content]").fill("{{a{{#if:1|<form id=injected>}}:en/Summary}}")
+    with page.expect_navigation():
+        page.locator("[name=preview]").click()
+    page.wait_for_url("http://localhost:8080/edit/en/TemplateNamespace")
+
+    error = page.locator("li:has-text('Namespace \"a<form id=injected>\" is an unknown namespace (template')")
+    expect(error).to_be_visible()
+    expect(page.locator("text=No templates used")).to_be_visible()
+    expect(page.locator("#injected")).to_have_count(0)
+
+    with page.expect_navigation():
+        page.locator("[name=save]").click()
+    page.wait_for_url("http://localhost:8080/en/TemplateNamespace")
+
+    page.goto("http://localhost:8080/en/TemplateNamespace.mediawiki")
+    expect(error).to_be_visible()
+    expect(page.locator("text=No templates used")).to_be_visible()
+    expect(page.locator("#injected")).to_have_count(0)
+
+
+def test_source_template_special_characters(page: Page, login):
+    """Links to templates with special characters in their name should work."""
+    page.goto("http://localhost:8080/edit/en/TemplateNamespace")
+
+    page.locator("[name=content]").fill("{{en/A&B's}}")
+    with page.expect_navigation():
+        page.locator("[name=save]").click()
+    page.wait_for_url("http://localhost:8080/en/TemplateNamespace")
+
+    page.goto("http://localhost:8080/en/TemplateNamespace.mediawiki")
+    link = page.locator('main li a:has-text("A&B\'s")')
+    expect(link).to_have_attribute("href", "/Template/en/A%26B%27s")
+
+
 def test_page_wikilink_in_name(page: Page):
     """A wikilink in the name of a page should be shown as text."""
     page.goto("http://localhost:8080/en/[[en/Main Page2]]")
