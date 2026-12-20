@@ -8,6 +8,8 @@ from wikitexthtml.exceptions import (
     InvalidTemplate,
 )
 
+from . import singleton
+
 log = logging.getLogger(__name__)
 
 
@@ -41,6 +43,11 @@ DISALLOWS_PARTS_LEADING = (
 )
 # fmt: on
 
+# Most filesystems limit a filename to 255 bytes, which has to include the extension.
+MAX_PART_BYTES = 255 - len(".mediawiki")
+# Stay well below the limits on the length of a path (4096 bytes on Linux) and of a URL.
+MAX_NAME_BYTES = 1024
+
 
 def _check_illegal_names(page: str) -> Optional[str]:
     for disallowed_name in DISALLOWED_NAMES:
@@ -68,6 +75,34 @@ def _check_illegal_names(page: str) -> Optional[str]:
                 f'Page name "{page}" contains control characters '
                 "(https://en.wikipedia.org/wiki/Control_character), which is not allowed."
             )
+
+    return None
+
+
+def _check_new_name(page: str) -> Optional[str]:
+    """Check if a page can be stored on disk, without getting in the way of other pages."""
+    # Don't lock out pages which were created before this was checked.
+    if singleton.STORAGE.file_exists(WikiPage.page_ondisk_name(page)):
+        return None
+
+    if len(page.encode()) > MAX_NAME_BYTES:
+        return f"Page name is too long; it can be at most {MAX_NAME_BYTES} bytes."
+
+    parts = page.split("/")
+    for part in parts:
+        if len(part.encode()) > MAX_PART_BYTES:
+            return f"Page name contains a filename/folder that is too long; it can be at most {MAX_PART_BYTES} bytes."
+
+    # Pages are stored as "<page>.mediawiki" and cached as "<page>.html". A
+    # folder with such a name makes it impossible to store or cache that page.
+    # The same is true for uploads, which are stored under their own name.
+    extensions = (".mediawiki", ".html")
+    if parts[0] == "File":
+        extensions += (".png", ".jpeg", ".jpg", ".gif")
+
+    for part in parts[:-1]:
+        if part.lower().endswith(extensions):
+            return f'Page name "{page}" contains a folder that ends with a file extension, which is not allowed.'
 
     return None
 
@@ -116,7 +151,11 @@ class WikiPage(Page):
             return f'Page name "{page}" is missing either a language or a namespace.'
 
         namespace = page.split("/")[0]
-        return NAMESPACES.get(namespace, NAMESPACE_DEFAULT_PAGE).page_is_valid(page, is_new_page)
+        error = NAMESPACES.get(namespace, NAMESPACE_DEFAULT_PAGE).page_is_valid(page, is_new_page)
+        if error:
+            return error
+
+        return _check_new_name(page) if is_new_page else None
 
     def page_get_correct_case(self, page: str) -> str:
         namespace = page.split("/")[0]

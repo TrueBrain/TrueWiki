@@ -52,6 +52,8 @@ class Storage(GitStorage):
         self._run_out_of_process(self._reload_done, "fetch_latest", _gitlab_branch)
 
     def _reload_done(self):
+        # We are back to what is on the remote; there is nothing left to retry.
+        self._files_failed.clear()
         super().reload()
 
     def commit_done(self):

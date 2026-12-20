@@ -2,6 +2,7 @@ import asyncio
 import click
 import glob
 import os
+import uuid
 
 from openttd_helpers import click_helper
 from typing import List
@@ -45,6 +46,10 @@ class Storage:
     def file_exists(self, filename: str) -> bool:
         return os.path.exists(f"{self._folder}/{filename}")
 
+    def file_is_same(self, filename: str, other_filename: str) -> bool:
+        """Check if two names are the same file, which depends on whether the filesystem is case-sensitive."""
+        return os.path.samefile(f"{self._folder}/{filename}", f"{self._folder}/{other_filename}")
+
     def file_getsize(self, filename: str) -> int:
         return os.path.getsize(f"{self._folder}/{filename}")
 
@@ -53,8 +58,17 @@ class Storage:
             return fp.read()
 
     def file_write(self, filename: str, content, mode="w") -> None:
-        with open(f"{self._folder}/{filename}", mode) as fp:
-            fp.write(content)
+        # Write to a temporary file first, so a write that fails halfway doesn't
+        # damage the existing file.
+        target = f"{self._folder}/{filename}"
+        temporary = f"{os.path.dirname(target)}/.{uuid.uuid4().hex}.tmp"
+        try:
+            with open(temporary, mode) as fp:
+                fp.write(content)
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
 
     def file_remove(self, filename: str) -> None:
         os.unlink(f"{self._folder}/{filename}")
