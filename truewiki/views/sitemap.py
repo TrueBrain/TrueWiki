@@ -41,8 +41,9 @@ def view() -> web.Response:
             if len(page_data["translations"]) == 1:
                 en_page = page_data["translations"][0]
 
-                if len(metadata.TRANSLATIONS[en_page]) > 1:
-                    for translation in metadata.TRANSLATIONS[en_page]:
+                translations = metadata.TRANSLATIONS.get(en_page, [])
+                if len(translations) > 1:
+                    for translation in translations:
                         if translation.startswith("Page/"):
                             language = translation.split("/")[1]
                             translation = translation[len("Page/") :]

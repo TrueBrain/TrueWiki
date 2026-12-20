@@ -66,7 +66,7 @@ def save(user, old_page: str, new_page: str, content: str, payload, summary: str
 
         # Validate that if the page exists, we are not renaming it while there are
         # other pages depending on us
-        if wiki_page.page_exists(old_page) and metadata.TEMPLATES[old_filename[: -len(".mediawiki")]]:
+        if wiki_page.page_exists(old_page) and metadata.TEMPLATES.get(old_filename[: -len(".mediawiki")]):
             return error.view(user, old_page, "Cannot rename page as other pages depend on it.")
 
     # Check with the namespace callback if there is an error.

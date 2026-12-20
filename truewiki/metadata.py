@@ -35,6 +35,8 @@ def page():
     }
 
 
+# Use .get() to look something up from outside this file; with [], looking up
+# something that does not exist adds it, and it stays until the next reload.
 CATEGORIES = defaultdict(list)
 FILES = defaultdict(list)
 LANGUAGES = set()

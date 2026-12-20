@@ -114,7 +114,7 @@ class Namespace(base.Namespace):
     def get_used_on_pages(page: str) -> list:
         assert page.startswith("File/")
         page = page[len("File/") :]
-        return metadata.FILES[page] + metadata.LINKS[f":File:{page}"]
+        return metadata.FILES.get(page, []) + metadata.LINKS.get(f":File:{page}", [])
 
     @classmethod
     def has_source(cls, page: str) -> bool:
