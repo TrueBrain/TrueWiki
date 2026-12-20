@@ -243,6 +243,57 @@ def test_storage_failed_commit_with_next_waiting(page: Page, login, data_folder,
     ]
 
 
+def test_storage_edit_with_commit_waiting(page: Page, login, data_folder, request):
+    """If a page is edited again before the first edit is committed, both edits are in the history."""
+    if request.config.getoption("--storage") == "local":
+        pytest.skip("The local storage has no commits")
+
+    _save(page, "en/Storage Twice", content="Original")
+    _wait_for(lambda: not _git(data_folder, "status", "--porcelain"))
+
+    # Keep a commit busy, so the next commits have to wait.
+    hook = f"{data_folder}/.git/hooks/pre-commit"
+    started = f"{data_folder}/.git/e2e-twice-started"
+    release = f"{data_folder}/.git/e2e-twice-release"
+    os.makedirs(os.path.dirname(hook), exist_ok=True)
+    with open(hook, "x") as fp:
+        fp.write("#!/bin/sh\ntouch .git/e2e-twice-started\n")
+        fp.write("while [ ! -e .git/e2e-twice-release ]; do sleep 0.1; done\n")
+    os.chmod(hook, 0o700)
+    try:
+        _save(page, "en/Storage Busy", content="Busy")
+        _wait_for(lambda: os.path.exists(started))
+
+        _save(page, "en/Storage Twice", content="First edit")
+        page.context.clear_cookies()
+        page.goto(f"{BASE_URL}/user/login")
+        with page.expect_navigation():
+            page.locator("text=Login as developer").click()
+        code = page.locator("[name=code]").get_attribute("value")
+        page.request.post(f"{BASE_URL}/user/developer", data=f"username=other&code={code}")
+        _save(page, "en/Storage Twice", content="Second edit")
+        _save(page, "en/Storage Twice", "en/Storage Twice Renamed", content="Third edit")
+    finally:
+        with open(release, "x"):
+            pass
+        _wait_for(lambda: not _git(data_folder, "status", "--porcelain"))
+        os.unlink(hook)
+
+    log = _git(data_folder, "log", "-3", "--format=%an: %s", "--name-only", "--no-renames").splitlines()
+    assert [line for line in log if line] == [
+        "other: renamed: en/Storage Twice -> en/Storage Twice Renamed",
+        "Page/en/Storage Twice Renamed.mediawiki",
+        "Page/en/Storage Twice.mediawiki",
+        "other: modified: en/Storage Twice",
+        "Page/en/Storage Twice.mediawiki",
+        "test: modified: en/Storage Twice",
+        "Page/en/Storage Twice.mediawiki",
+    ]
+    assert _git(data_folder, "show", "HEAD:Page/en/Storage Twice Renamed.mediawiki") == "Third edit"
+    assert _git(data_folder, "show", "HEAD~1:Page/en/Storage Twice.mediawiki") == "Second edit"
+    assert _git(data_folder, "show", "HEAD~2:Page/en/Storage Twice.mediawiki") == "First edit"
+
+
 @pytest.mark.parametrize(
     "name, author",
     [("Ann <ann> \n\0 Smith", "Ann ann Smith"), ("<>", "unknown")],
