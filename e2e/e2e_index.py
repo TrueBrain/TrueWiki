@@ -1,9 +1,11 @@
 import json
 import os
 import pytest
+import shutil
 import time
 
-from playwright.sync_api import Page
+from playwright.sync_api import Page, expect
+from xml.etree import ElementTree
 
 URL = "http://localhost:8080"
 
@@ -18,9 +20,16 @@ def index(page: Page, request, data_folder, server_log):
         pytest.skip("a reload drops commits of other tests that are not pushed yet")
 
     filenames = set()
+    folders = []
 
     def write(name, content):
         filename = f"{data_folder}/{name}.mediawiki"
+        # Remember the first folder that doesn't exist yet, to remove it again.
+        folder = os.path.dirname(filename)
+        if not os.path.exists(folder):
+            while not os.path.exists(os.path.dirname(folder)):
+                folder = os.path.dirname(folder)
+            folders.append(folder)
         os.makedirs(os.path.dirname(filename), exist_ok=True)
         with open(filename, "wb") as fp:
             fp.write(content)
@@ -48,6 +57,8 @@ def index(page: Page, request, data_folder, server_log):
 
     for filename in filenames:
         os.remove(filename)
+    for folder in reversed(folders):
+        shutil.rmtree(folder)
     reload()
 
 
@@ -155,6 +166,62 @@ def test_index_one_at_a_time(page: Page, index, server_log):
     with open(server_log) as fp:
         lines = [line for line in fp.read()[skip:].splitlines() if "Loading metadata" in line]
     assert ["done" in line for line in lines] == [False, True] * 4
+
+
+def test_index_html_in_name(page: Page, index, data_folder):
+    """Check that HTML in the name of files and folders on disk is shown as text."""
+    write, reload = index
+
+    name = '"><form id=injected>'
+    content = (
+        b"[[Category:en/Html]][[Translation:en/Html]][[File:en/Html.png]]"
+        b"[[:File:en/Html.png]][[:Category:en/Html]]{{en/Html}}"
+    )
+    write("Page/en/Html", content)
+    write("Page/en/Html/A&B's", content)
+    write(f"Page/en/Html/{name}", content)
+    write(f"Page/en/Html/{name} folder/Page", content)
+    write("Template/en/Html", b"template")
+    # These folders are also seen as languages.
+    for namespace in ("Page", "Template", "Category", "File"):
+        write(f"{namespace}/{name}/Html", content)
+        write(f"{namespace}/en/Html/{name}/Page", content)
+        write(f"{namespace}/en/{name}", content)
+    write("File/en/Html.png", b"file")
+    shutil.copy(f"{os.path.dirname(__file__)}/test.png", f"{data_folder}/File/en/Html.png")
+    reload()
+
+    try:
+        for url in (
+            "Folder/Page/",
+            "Folder/Page/en/Html/",
+            "Category/",
+            "Category/en/",
+            "Category/en/Html",
+            "Category/en/Html.mediawiki",
+            "File/",
+            "File/en/",
+            "File/en/Html.png",
+            "Template/",
+            "Template/en/",
+            "Template/en/Html.mediawiki",
+            "en/Html",
+        ):
+            response = page.goto(f"{URL}/{url}")
+            assert response.status == 200, url
+            assert page.locator("#injected").count() == 0, url
+            assert name in page.locator("body").text_content(), url
+
+        # Special characters that are allowed should still give a working link.
+        for url in ("Folder/Page/en/Html/", "Category/en/Html", "File/en/Html.png", "Template/en/Html.mediawiki"):
+            page.goto(f"{URL}/{url}")
+            expect(page.locator("main li a[href='/en/Html/A%26B%27s']").first).to_be_visible()
+
+        sitemap = page.request.get(f"{URL}/sitemap.xml").text()
+        languages = {link.get("hreflang") for link in ElementTree.fromstring(sitemap).iter() if link.get("hreflang")}
+        assert name in languages
+    finally:
+        os.remove(f"{data_folder}/File/en/Html.png")
 
 
 def test_index_forget_unused(page: Page, index, data_folder):

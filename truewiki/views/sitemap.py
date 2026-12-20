@@ -1,3 +1,4 @@
+import html
 import os
 import urllib.parse
 
@@ -54,7 +55,7 @@ def view() -> web.Response:
 
                         translation = urllib.parse.quote(translation)
                         body += (
-                            f'<xhtml:link rel="alternate" hreflang="{language}" '
+                            f'<xhtml:link rel="alternate" hreflang="{html.escape(language)}" '
                             f'href="{singleton.FRONTEND_URL}/{translation}" />\n'
                         )
 

@@ -6,6 +6,7 @@ from ... import metadata
 from ...wiki_page import (
     NAMESPACE_MAPPING,
     WikiPage,
+    escape_name,
 )
 from ...wrapper import wrap_page
 
@@ -25,7 +26,7 @@ def add_content(page: str) -> str:
             if not page_in_category.startswith(namespace):
                 continue
 
-            page_in_category = page_in_category[len(namespace) :]
+            page_in_category = escape_name(page_in_category[len(namespace) :])
             link = f"<li>[[{prefix}{page_in_category}]]</li>"
 
             if namespace == "Template/":
