@@ -98,6 +98,7 @@ def test_rename_page(page: Page, login):
     page.wait_for_url("http://localhost:8080/edit/en/Main%20Page")
 
     page.locator("[name=page]").fill("en/Main Page2")
+    page.locator("[name=summary]").fill("Renamed")
     with page.expect_navigation():
         page.locator("[name=save]").click()
     page.wait_for_url("http://localhost:8080/en/Main%20Page2")
