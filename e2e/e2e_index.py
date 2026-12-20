@@ -29,15 +29,15 @@ def index(page: Page, request, data_folder, server_log):
         with open(server_log) as fp:
             return fp.read().count("Loading metadata done")
 
-    def reload():
+    def reload(count=2):
         # Other tests can also have started a reload; wait for one that
         # started after ours was requested.
         loads = count_loads()
-        for _ in range(2):
+        for _ in range(count):
             assert page.request.post(f"{URL}/reload", data='{"secret": "e2e"}').status == 204
 
         deadline = time.time() + 60
-        while count_loads() < loads + 2:
+        while count_loads() < loads + count:
             assert time.time() < deadline, "Server didn't finish indexing"
             # This fails if the server is no longer running.
             assert page.request.get(f"{URL}/healthz").status == 200
@@ -134,3 +134,23 @@ def test_index_bad_template_fixed_by_edit(page: Page, login, index):
             break
         assert time.time() < deadline, "Pages that use the template are not indexed again"
         time.sleep(0.05)
+
+
+def test_index_one_at_a_time(page: Page, index, server_log):
+    """Check that reloads that are requested during another reload wait for each other."""
+    write, reload = index
+
+    # Keep the first reload busy, so the others have to wait for it.
+    for i in range(500):
+        write(f"Page/en/IndexBusy{i}", b"busy")
+    # A reload without changes doesn't give other tasks a chance to run. But a
+    # page that can't be indexed is tried on every reload, which does.
+    write("Page/en/IndexBad", b"\xff")
+
+    with open(server_log) as fp:
+        skip = len(fp.read())
+    reload(count=4)
+
+    with open(server_log) as fp:
+        lines = [line for line in fp.read()[skip:].splitlines() if "Loading metadata" in line]
+    assert ["done" in line for line in lines] == [False, True] * 4

@@ -52,8 +52,8 @@ LAST_TIME_RENDERED = {}
 # Pages that could not be indexed; they are tried again if one of them is fixed.
 FAILED = set()
 
-RELOAD_BUSY = asyncio.Event()
-RELOAD_BUSY.set()
+# Only one task at a time can change the index.
+INDEX_BUSY = asyncio.Lock()
 
 
 def _delete_cached_page(page):
@@ -281,6 +281,10 @@ async def _scan_folder(folder, notified=None):
 
 
 def check_for_exception(task):
+    # This happens when the server is stopped while we are still indexing.
+    if task.cancelled():
+        return
+
     exception = task.exception()
     if exception:
         log.exception("Exception in metadata_queue()", exc_info=exception)
@@ -298,6 +302,10 @@ def load_metadata():
 
 
 def log_exception(task):
+    # This happens when the server is stopped while we are still indexing.
+    if task.cancelled():
+        return
+
     exception = task.exception()
     if exception:
         # The edit itself is already stored, so there is no need to terminate.
@@ -305,21 +313,21 @@ def log_exception(task):
 
 
 def page_changed(pages):
+    # Updating the index might have to wait for a reload to finish. Make sure
+    # the edit itself is visible immediately.
+    for page in pages:
+        _delete_cached_page(page)
+
     loop = asyncio.get_event_loop()
     task = loop.create_task(metadata_queue("page_changed", pages))
     task.add_done_callback(log_exception)
 
 
 async def metadata_queue(func, pages):
-    await RELOAD_BUSY.wait()
-    RELOAD_BUSY.clear()
-
-    try:
+    async with INDEX_BUSY:
         instance = MetadataQueue(pages)
         instance_func = getattr(instance, func)
         await instance_func()
-    finally:
-        RELOAD_BUSY.set()
 
 
 def object_pairs_hook(items):
@@ -456,9 +464,6 @@ class MetadataQueue:
             if page in pages_known:
                 pages_known.remove(page)
         for page in pages_known:
-            # An edit can have added this page while we were scanning.
-            if os.path.exists(f"{singleton.STORAGE.folder}/{page}.mediawiki"):
-                continue
             _forget_page(page)
             del PAGES[page]
 
