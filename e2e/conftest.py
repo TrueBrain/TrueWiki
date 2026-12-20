@@ -70,6 +70,8 @@ async def _run_server(storage):
             "e2e",
             "--frontend-url",
             "http://localhost:8080/",
+            "--reload-secret",
+            "e2e",
             "--cache-page-folder",
             "cache/",
         ]

@@ -84,7 +84,7 @@ class Namespace(base.Namespace):
     def get_used_on_pages(page: str) -> list:
         assert page.startswith("Category/")
         page = page[len("Category/") :]
-        return metadata.TEMPLATES[f"Category/{page}"] + metadata.LINKS[f":Category:{page}"]
+        return metadata.TEMPLATES.get(f"Category/{page}", []) + metadata.LINKS.get(f":Category:{page}", [])
 
     @classmethod
     def page_is_valid(cls, page: str, is_new_page: bool) -> Optional[str]:
